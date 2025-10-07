@@ -1,0 +1,297 @@
+/* Graph paper specific styling for TDOTDH */
+
+/* Canvas styling is handled in main.css, this file contains
+   graph paper specific visual enhancements and overlays */
+
+/* Grid Enhancement Classes */
+.grid-coordinates {
+    position: absolute;
+    font-size: 10px;
+    color: #7f8c8d;
+    font-family: monospace;
+    pointer-events: none;
+}
+
+.grid-labels-x {
+    top: -20px;
+    text-align: center;
+}
+
+.grid-labels-y {
+    left: -20px;
+    text-align: right;
+    line-height: 40px;
+}
+
+/* Room Square States */
+.square-filled {
+    fill: #4CAF50;
+    stroke: #2E7D32;
+    stroke-width: 2;
+}
+
+.square-invalid {
+    fill: #f44336;
+    stroke: #c62828;
+    stroke-width: 2;
+}
+
+.square-hover {
+    fill: rgba(76, 175, 80, 0.3);
+    stroke: #4CAF50;
+    stroke-width: 2;
+}
+
+.square-suggested {
+    fill: rgba(52, 152, 219, 0.3);
+    stroke: #3498db;
+    stroke-width: 2;
+    stroke-dasharray: 5,5;
+}
+
+/* Symmetry Guide Lines */
+.symmetry-guide {
+    stroke: #FF5722;
+    stroke-width: 2;
+    stroke-dasharray: 5,5;
+    opacity: 0.7;
+}
+
+.symmetry-guide-x {
+    /* Vertical line for X-axis symmetry */
+    transform-origin: center;
+}
+
+.symmetry-guide-y {
+    /* Horizontal line for Y-axis symmetry */
+    transform-origin: center;
+}
+
+/* Template Overlay */
+.template-overlay {
+    opacity: 0.3;
+    pointer-events: none;
+}
+
+.template-overlay-1 { fill: #2196F3; }
+.template-overlay-2 { fill: #FF9800; }
+.template-overlay-3 { fill: #9C27B0; }
+.template-overlay-4 { fill: #00BCD4; }
+
+/* Grid Line Styling */
+.grid-minor {
+    stroke: #ddd;
+    stroke-width: 1;
+}
+
+.grid-major {
+    stroke: #999;
+    stroke-width: 2;
+}
+
+/* Interactive States */
+.canvas-drawing {
+    cursor: crosshair;
+}
+
+.canvas-erasing {
+    cursor: not-allowed;
+}
+
+.canvas-viewing {
+    cursor: default;
+}
+
+/* Animation Classes */
+@keyframes square-place {
+    0% { transform: scale(0.8); opacity: 0.5; }
+    50% { transform: scale(1.1); opacity: 0.8; }
+    100% { transform: scale(1); opacity: 1; }
+}
+
+@keyframes square-remove {
+    0% { transform: scale(1); opacity: 1; }
+    50% { transform: scale(0.9); opacity: 0.5; }
+    100% { transform: scale(0.8); opacity: 0; }
+}
+
+.square-placing {
+    animation: square-place 0.2s ease-out;
+}
+
+.square-removing {
+    animation: square-remove 0.2s ease-out;
+}
+
+/* Constraint Violation Indicators */
+.constraint-violation {
+    stroke: #e74c3c;
+    stroke-width: 3;
+    fill: rgba(231, 76, 60, 0.2);
+    stroke-dasharray: 3,3;
+    animation: violation-pulse 1s infinite;
+}
+
+@keyframes violation-pulse {
+    0% { opacity: 0.5; }
+    50% { opacity: 1; }
+    100% { opacity: 0.5; }
+}
+
+/* Area Calculation Display */
+.area-indicator {
+    position: absolute;
+    background: rgba(255, 255, 255, 0.95);
+    padding: 4px 8px;
+    border-radius: 4px;
+    font-size: 12px;
+    font-weight: bold;
+    color: #2c3e50;
+    box-shadow: 0 2px 4px rgba(0,0,0,0.2);
+    pointer-events: none;
+}
+
+/* Combinatorics Visualization */
+.combinatorics-highlight {
+    stroke: #9b59b6;
+    stroke-width: 2;
+    fill: rgba(155, 89, 182, 0.1);
+    stroke-dasharray: 2,2;
+}
+
+/* Room Type Indicators */
+.room-type-corridor {
+    fill: #3498db;
+    stroke: #2980b9;
+}
+
+.room-type-chamber {
+    fill: #2ecc71;
+    stroke: #27ae60;
+}
+
+.room-type-hall {
+    fill: #e74c3c;
+    stroke: #c0392b;
+}
+
+.room-type-treasure {
+    fill: #f39c12;
+    stroke: #d68910;
+}
+
+/* Canvas Tools Overlay */
+.canvas-tools {
+    position: absolute;
+    top: 10px;
+    right: 10px;
+    background: rgba(255, 255, 255, 0.9);
+    padding: 8px;
+    border-radius: 6px;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.15);
+}
+
+.canvas-tool-btn {
+    background: none;
+    border: 1px solid #bdc3c7;
+    padding: 6px;
+    margin: 2px;
+    border-radius: 4px;
+    cursor: pointer;
+    transition: all 0.2s ease;
+}
+
+.canvas-tool-btn:hover {
+    background: #ecf0f1;
+    border-color: #95a5a6;
+}
+
+.canvas-tool-btn.active {
+    background: #3498db;
+    border-color: #3498db;
+    color: white;
+}
+
+/* Grid Size Indicators */
+.grid-size-display {
+    position: absolute;
+    bottom: 10px;
+    left: 10px;
+    background: rgba(44, 62, 80, 0.8);
+    color: white;
+    padding: 4px 8px;
+    border-radius: 4px;
+    font-size: 11px;
+    font-family: monospace;
+}
+
+/* Export Preview */
+.export-preview {
+    border: 2px dashed #95a5a6;
+    background: #f8f9fa;
+    padding: 10px;
+    border-radius: 6px;
+    margin-top: 10px;
+}
+
+.export-preview img {
+    max-width: 100%;
+    height: auto;
+    border-radius: 4px;
+}
+
+/* Touch Device Optimizations */
+@media (pointer: coarse) {
+    #graph-paper {
+        cursor: default;
+    }
+
+    .canvas-tool-btn {
+        padding: 12px;
+        margin: 4px;
+        min-width: 44px;
+        min-height: 44px;
+    }
+
+    .tool-btn {
+        padding: 12px 16px;
+        min-height: 44px;
+    }
+}
+
+/* High DPI Display Optimizations */
+@media (-webkit-min-device-pixel-ratio: 2), (min-resolution: 192dpi) {
+    .grid-minor {
+        stroke-width: 0.5;
+    }
+
+    .grid-major {
+        stroke-width: 1;
+    }
+
+    .square-filled {
+        stroke-width: 1;
+    }
+}
+
+/* Print Styles */
+@media print {
+    .tool-panel,
+    .config-panel,
+    .canvas-overlay,
+    .canvas-tools {
+        display: none !important;
+    }
+
+    .canvas-container {
+        width: 100%;
+        height: auto;
+        box-shadow: none;
+        padding: 0;
+    }
+
+    #graph-paper {
+        border: 1px solid #000;
+        max-width: 100%;
+    }
+}

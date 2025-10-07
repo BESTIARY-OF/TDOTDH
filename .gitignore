@@ -1,0 +1,160 @@
+# TDOTDH Projects Repository - Git Ignore
+
+# Dependencies
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+package-lock.json
+yarn.lock
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+MANIFEST
+
+# Virtual environments
+.env
+.venv
+env/
+venv/
+ENV/
+env.bak/
+venv.bak/
+
+# IDE files
+.vscode/settings.json
+.vscode/launch.json
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+
+# Build outputs
+dist/
+build/
+out/
+target/
+*.min.js
+*.min.css
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Runtime data
+pids/
+*.pid
+*.seed
+*.pid.lock
+
+# Coverage directory used by tools like istanbul
+coverage/
+
+# Dependency directories
+jspm_packages/
+
+# Optional npm cache directory
+.npm
+
+# Optional REPL history
+.node_repl_history
+
+# Output of 'npm pack'
+*.tgz
+
+# Yarn Integrity file
+.yarn-integrity
+
+# dotenv environment variables file
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
+
+# Temporary files
+*.tmp
+*.temp
+~*
+
+# OS generated files
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
+
+# Research data and experiments
+research/data/private/
+research/experiments/temp/
+research/results/drafts/
+
+# Prototype temporary files
+prototypes/*/temp/
+prototypes/*/scratch/
+prototypes/*/node_modules/
+
+# Implementation build artifacts
+implementations/*/dist/
+implementations/*/build/
+implementations/*/coverage/
+
+# User-generated content (for web apps)
+uploads/
+user-data/
+saves/
+
+# Local configuration
+config/local/
+.local/
+
+# Documentation build
+docs/_build/
+docs/site/
+
+# Asset processing
+assets/processed/
+assets/optimized/
+
+# Test artifacts
+test-results/
+screenshots/
+*.har
+
+# Backup files
+*.bak
+*.backup
+
+# Editor artifacts
+.vscode/settings.json
+.vscode/launch.json
+
+# Keep important config files
+!config/examples/
+!.gitkeep
+!README*.md
