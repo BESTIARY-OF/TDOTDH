@@ -140,6 +140,6 @@ This implementation repository uses:
 
 ---
 
-**Repository Type**: Implementation & Research  
-**Last Updated**: October 7, 2025  
+**Repository Type**: Implementation & Research
+**Last Updated**: October 7, 2025
 **Maintained By**: DSSCC Engineering Team
