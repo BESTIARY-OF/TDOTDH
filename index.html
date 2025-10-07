@@ -1,0 +1,349 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>TDOTDH Dungeon Designer v1</title>
+    <link rel="stylesheet" href="assets/styles/main.css">
+    <link rel="stylesheet" href="assets/styles/graph-paper.css">
+</head>
+<body>
+    <div id="app">
+        <header class="app-header">
+            <h1>The Dungeons Of The Disco Horses</h1>
+            <h2>Dungeon Designer v1.0 (Prototype)</h2>
+        </header>
+
+        <div class="app-container">
+            <!-- Tool Panel -->
+            <aside class="tool-panel">
+                <section class="tool-section">
+                    <h3>Room Designer</h3>
+                    <div class="tool-group">
+                        <button id="draw-tool" class="tool-btn active">Draw Room</button>
+                        <button id="erase-tool" class="tool-btn">Erase</button>
+                        <button id="clear-tool" class="tool-btn">Clear All</button>
+                    </div>
+                </section>
+
+                <section class="constraint-section">
+                    <h3>Constraints</h3>
+                    <div class="constraint-group">
+                        <label>
+                            Target Area:
+                            <input type="number" id="target-area" value="10" min="1" max="25">
+                        </label>
+                        <div class="area-display">
+                            Current Area: <span id="current-area">0</span>
+                        </div>
+                    </div>
+
+                    <div class="constraint-group">
+                        <label>
+                            <input type="checkbox" id="contiguity-check" checked>
+                            Enforce Contiguity
+                        </label>
+                        <label>
+                            <input type="checkbox" id="symmetry-x">
+                            Bilateral Symmetry (X-axis)
+                        </label>
+                        <label>
+                            <input type="checkbox" id="symmetry-y">
+                            Bilateral Symmetry (Y-axis)
+                        </label>
+                    </div>
+                </section>
+
+                <section class="room-templates">
+                    <h3>Room Templates</h3>
+                    <div class="template-group">
+                        <button class="template-btn" data-template="h-shape">H-Shape (A=10)</button>
+                        <button class="template-btn" data-template="cross">Cross (A=9)</button>
+                        <button class="template-btn" data-template="square">Square (A=9)</button>
+                    </div>
+                </section>
+
+                <section class="math-display">
+                    <h3>Combinatorics</h3>
+                    <div class="math-info">
+                        <div>Available Squares: <span id="available-squares">100</span></div>
+                        <div>Room Area: <span id="room-area">0</span></div>
+                        <div>Combinations: <span id="combinations">0</span></div>
+                    </div>
+                </section>
+            </aside>
+
+            <!-- Main Canvas Area -->
+            <main class="canvas-container">
+                <div class="canvas-wrapper">
+                    <canvas id="graph-paper" width="500" height="500"></canvas>
+                    <div class="canvas-overlay">
+                        <div class="status-display">
+                            <span id="status-message">Ready to design</span>
+                        </div>
+                    </div>
+                </div>
+            </main>
+
+            <!-- Configuration Panel -->
+            <aside class="config-panel">
+                <section class="config-section">
+                    <h3>Configuration</h3>
+                    <div class="config-actions">
+                        <button id="export-yaml">Export YAML</button>
+                        <button id="import-yaml">Import YAML</button>
+                        <button id="save-template">Save Template</button>
+                    </div>
+                </section>
+
+                <section class="yaml-preview">
+                    <h3>YAML Preview</h3>
+                    <textarea id="yaml-output" readonly rows="20"></textarea>
+                </section>
+
+                <section class="validation">
+                    <h3>Validation</h3>
+                    <div id="validation-messages"></div>
+                </section>
+            </aside>
+        </div>
+    </div>
+
+    <!-- Scripts -->
+    <script src="src/math/Combinatorics.js"></script>
+    <script src="src/math/Geometry.js"></script>
+    <script src="src/math/Symmetry.js"></script>
+    <script src="src/core/GraphRenderer.js"></script>
+    <script src="src/core/RoomDesigner.js"></script>
+    <script src="src/core/ConstraintSolver.js"></script>
+    <script src="src/core/ConfigManager.js"></script>
+    <script src="src/ui/ToolPanel.js"></script>
+    <script src="src/ui/PropertyEditor.js"></script>
+    <script src="src/ui/ConfigViewer.js"></script>
+    <script>
+        // Initialize application
+        document.addEventListener('DOMContentLoaded', function() {
+            const app = new DungeonDesigner();
+            app.initialize();
+        });
+
+        // Main application class
+        class DungeonDesigner {
+            constructor() {
+                this.canvas = document.getElementById('graph-paper');
+                this.ctx = this.canvas.getContext('2d');
+                this.gridSize = 10;
+                this.cellSize = 40;
+
+                this.graphRenderer = new GraphRenderer(this.canvas, this.gridSize, this.cellSize);
+                this.roomDesigner = new RoomDesigner();
+                this.constraintSolver = new ConstraintSolver();
+                this.configManager = new ConfigManager();
+
+                this.currentRoom = new Set(); // Set of filled squares
+                this.isDrawing = false;
+                this.drawMode = 'draw'; // 'draw' or 'erase'
+            }
+
+            initialize() {
+                this.setupEventListeners();
+                this.graphRenderer.drawGrid();
+                this.updateUI();
+            }
+
+            setupEventListeners() {
+                // Canvas events
+                this.canvas.addEventListener('mousedown', this.handleMouseDown.bind(this));
+                this.canvas.addEventListener('mousemove', this.handleMouseMove.bind(this));
+                this.canvas.addEventListener('mouseup', this.handleMouseUp.bind(this));
+
+                // Tool events
+                document.getElementById('draw-tool').addEventListener('click', () => this.setDrawMode('draw'));
+                document.getElementById('erase-tool').addEventListener('click', () => this.setDrawMode('erase'));
+                document.getElementById('clear-tool').addEventListener('click', () => this.clearRoom());
+
+                // Constraint events
+                document.getElementById('target-area').addEventListener('input', this.updateConstraints.bind(this));
+                document.getElementById('contiguity-check').addEventListener('change', this.updateConstraints.bind(this));
+                document.getElementById('symmetry-x').addEventListener('change', this.updateConstraints.bind(this));
+                document.getElementById('symmetry-y').addEventListener('change', this.updateConstraints.bind(this));
+
+                // Template events
+                document.querySelectorAll('.template-btn').forEach(btn => {
+                    btn.addEventListener('click', (e) => this.loadTemplate(e.target.dataset.template));
+                });
+
+                // Config events
+                document.getElementById('export-yaml').addEventListener('click', this.exportYAML.bind(this));
+            }
+
+            handleMouseDown(e) {
+                this.isDrawing = true;
+                this.handleMouseMove(e);
+            }
+
+            handleMouseMove(e) {
+                if (!this.isDrawing) return;
+
+                const rect = this.canvas.getBoundingClientRect();
+                const x = e.clientX - rect.left;
+                const y = e.clientY - rect.top;
+
+                const gridX = Math.floor(x / this.cellSize);
+                const gridY = Math.floor(y / this.cellSize);
+
+                if (gridX >= 0 && gridX < this.gridSize && gridY >= 0 && gridY < this.gridSize) {
+                    const cellKey = `${gridX},${gridY}`;
+
+                    if (this.drawMode === 'draw') {
+                        this.currentRoom.add(cellKey);
+                    } else {
+                        this.currentRoom.delete(cellKey);
+                    }
+
+                    this.redrawCanvas();
+                    this.updateUI();
+                }
+            }
+
+            handleMouseUp(e) {
+                this.isDrawing = false;
+            }
+
+            setDrawMode(mode) {
+                this.drawMode = mode;
+                document.querySelectorAll('.tool-btn').forEach(btn => btn.classList.remove('active'));
+                document.getElementById(mode + '-tool').classList.add('active');
+            }
+
+            clearRoom() {
+                this.currentRoom.clear();
+                this.redrawCanvas();
+                this.updateUI();
+            }
+
+            redrawCanvas() {
+                this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
+                this.graphRenderer.drawGrid();
+
+                // Draw filled squares
+                this.currentRoom.forEach(cellKey => {
+                    const [x, y] = cellKey.split(',').map(Number);
+                    this.graphRenderer.fillSquare(x, y, '#4CAF50');
+                });
+            }
+
+            updateUI() {
+                const area = this.currentRoom.size;
+                const targetArea = parseInt(document.getElementById('target-area').value);
+                const availableSquares = 100 - area;
+
+                document.getElementById('current-area').textContent = area;
+                document.getElementById('room-area').textContent = area;
+                document.getElementById('available-squares').textContent = availableSquares;
+
+                // Calculate combinations for remaining placements if room is not complete
+                if (area < targetArea) {
+                    const remaining = targetArea - area;
+                    const combinations = Combinatorics.combination(availableSquares, remaining);
+                    document.getElementById('combinations').textContent = combinations.toLocaleString();
+                } else {
+                    document.getElementById('combinations').textContent = '1';
+                }
+
+                // Validate constraints
+                this.validateConstraints();
+
+                // Update YAML preview
+                this.updateYAMLPreview();
+            }
+
+            validateConstraints() {
+                const messages = [];
+                const area = this.currentRoom.size;
+                const targetArea = parseInt(document.getElementById('target-area').value);
+
+                if (area !== targetArea) {
+                    messages.push(`Area mismatch: ${area}/${targetArea}`);
+                }
+
+                if (document.getElementById('contiguity-check').checked) {
+                    if (!this.constraintSolver.isContiguous(this.currentRoom)) {
+                        messages.push('Room is not contiguous');
+                    }
+                }
+
+                const validationEl = document.getElementById('validation-messages');
+                validationEl.innerHTML = messages.map(msg =>
+                    `<div class="validation-error">${msg}</div>`
+                ).join('');
+
+                // Update status
+                const statusEl = document.getElementById('status-message');
+                if (messages.length === 0 && area === targetArea) {
+                    statusEl.textContent = 'Valid room configuration';
+                    statusEl.className = 'status-valid';
+                } else {
+                    statusEl.textContent = messages[0] || 'Designing...';
+                    statusEl.className = 'status-invalid';
+                }
+            }
+
+            updateYAMLPreview() {
+                const config = this.configManager.generateConfig(this.currentRoom, {
+                    targetArea: parseInt(document.getElementById('target-area').value),
+                    contiguity: document.getElementById('contiguity-check').checked,
+                    symmetryX: document.getElementById('symmetry-x').checked,
+                    symmetryY: document.getElementById('symmetry-y').checked
+                });
+
+                document.getElementById('yaml-output').value = config;
+            }
+
+            exportYAML() {
+                const yamlContent = document.getElementById('yaml-output').value;
+                const blob = new Blob([yamlContent], { type: 'text/yaml' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = 'room-config.yaml';
+                a.click();
+                URL.revokeObjectURL(url);
+            }
+
+            loadTemplate(templateName) {
+                this.currentRoom.clear();
+
+                // Define template patterns
+                const templates = {
+                    'h-shape': [
+                        '3,2', '4,2', '6,2', '7,2',  // top horizontal
+                        '5,3',                       // center vertical
+                        '3,4', '4,4', '5,4', '6,4', '7,4'  // bottom horizontal
+                    ],
+                    'cross': [
+                        '5,2',                       // top
+                        '4,3', '5,3', '6,3',        // middle horizontal
+                        '5,4',                       // center
+                        '4,5', '5,5', '6,5',        // middle horizontal
+                        '5,6'                        // bottom
+                    ],
+                    'square': [
+                        '4,3', '5,3', '6,3',        // top row
+                        '4,4', '5,4', '6,4',        // middle row
+                        '4,5', '5,5', '6,5'         // bottom row
+                    ]
+                };
+
+                if (templates[templateName]) {
+                    templates[templateName].forEach(cell => {
+                        this.currentRoom.add(cell);
+                    });
+                    this.redrawCanvas();
+                    this.updateUI();
+                }
+            }
+        }
+    </script>
+</body>
+</html>
