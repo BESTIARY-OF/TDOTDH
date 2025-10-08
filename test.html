@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>TDOTDH Auto-Test Runner</title>
+</head>
+<body>
+    <h1>Automated Test Results</h1>
+    <div id="results"></div>
+    <iframe id="test-frame" src="index.html" style="width:800px;height:600px;border:1px solid #ccc;"></iframe>
+    
+    <script>
+        const results = document.getElementById('results');
+        const testFrame = document.getElementById('test-frame');
+        
+        function log(msg, type = 'info') {
+            const p = document.createElement('p');
+            p.style.color = type === 'error' ? 'red' : type === 'success' ? 'green' : 'black';
+            p.textContent = `[${new Date().toLocaleTimeString()}] ${msg}`;
+            results.appendChild(p);
+        }
+        
+        // Inject test harness into iframe after load
+        testFrame.onload = function() {
+            const win = testFrame.contentWindow;
+            
+            // Capture console
+            const originalLog = win.console.log;
+            const originalError = win.console.error;
+            
+            win.console.log = function(...args) {
+                log('LOG: ' + args.join(' '));
+                originalLog.apply(win.console, args);
+            };
+            
+            win.console.error = function(...args) {
+                log('ERROR: ' + args.join(' '), 'error');
+                originalError.apply(win.console, args);
+            };
+            
+            // Run tests after 2 seconds
+            setTimeout(() => {
+                try {
+                    // Test 1: CONFIG loaded?
+                    if (!win.CONFIG || !win.CONFIG.config) {
+                        log('FAIL: CONFIG not loaded', 'error');
+                        return;
+                    }
+                    log('PASS: CONFIG loaded', 'success');
+                    
+                    // Test 2: Browser created?
+                    if (!win.browser) {
+                        log('FAIL: Browser not created', 'error');
+                        return;
+                    }
+                    log('PASS: Browser created', 'success');
+                    
+                    // Test 3: Shapes enumerated?
+                    if (!win.browser.allShapes || win.browser.allShapes.length === 0) {
+                        log('FAIL: No shapes enumerated', 'error');
+                        return;
+                    }
+                    log(`PASS: ${win.browser.allShapes.length} shapes enumerated`, 'success');
+                    
+                    // Test 4: Canvas rendered?
+                    const canvas = win.document.getElementById('main-canvas');
+                    const ctx = canvas.getContext('2d');
+                    const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+                    const hasContent = imageData.data.some(v => v !== 0);
+                    
+                    if (!hasContent) {
+                        log('FAIL: Canvas is blank', 'error');
+                        return;
+                    }
+                    log('PASS: Canvas has content', 'success');
+                    
+                    log('=== ALL TESTS PASSED ===', 'success');
+                    
+                } catch (e) {
+                    log('TEST ERROR: ' + e.message, 'error');
+                }
+            }, 2000);
+        };
+    </script>
+</body>
+</html>

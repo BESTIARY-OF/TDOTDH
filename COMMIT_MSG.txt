@@ -1,0 +1,9 @@
+Fix turn-taking mob placement strategy
+
+Turn-taking sequence generator had flawed logic where odd-numbered
+positions didn't explicitly check for triangles first. This caused
+triangles to be skipped when squares were exhausted, resulting in
+incomplete or missing triangle placements.
+
+Fixed by explicitly checking turn preference (even=square, odd=triangle)
+before falling back to remaining mob type.
