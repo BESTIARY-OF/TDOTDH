@@ -141,6 +141,84 @@ class BrowserRenderer {
     }
 
     /**
+     * Render grid of shapes (3x3 for page view)
+     */
+    renderShapeGrid(shapes, startIndex, gridSize = 3, selectedIndex = null) {
+        this.clear();
+        
+        if (!shapes || shapes.length === 0) {
+            this._renderEmptyState();
+            return;
+        }
+
+        const cellWidth = this.canvas.width / gridSize;
+        const cellHeight = this.canvas.height / gridSize;
+        const smallCellSize = 15; // Smaller cell size for grid view
+        
+        let shapeIdx = startIndex;
+        
+        for (let row = 0; row < gridSize; row++) {
+            for (let col = 0; col < gridSize; col++) {
+                if (shapeIdx >= shapes.length) break;
+                
+                const shape = shapes[shapeIdx];
+                const gridX = col * cellWidth;
+                const gridY = row * cellHeight;
+                
+                // Highlight selected shape
+                if (shapeIdx === selectedIndex) {
+                    this.ctx.fillStyle = '#E3F2FD';
+                    this.ctx.fillRect(gridX, gridY, cellWidth, cellHeight);
+                }
+                
+                // Draw border
+                this.ctx.strokeStyle = '#E0E0E0';
+                this.ctx.lineWidth = 1;
+                this.ctx.strokeRect(gridX, gridY, cellWidth, cellHeight);
+                
+                // Draw shape centered in grid cell
+                this._drawShapeInGridCell(shape, gridX, gridY, cellWidth, cellHeight, smallCellSize);
+                
+                // Draw index label
+                this.ctx.fillStyle = '#666';
+                this.ctx.font = '11px sans-serif';
+                this.ctx.textAlign = 'center';
+                this.ctx.fillText(`#${shapeIdx + 1}`, gridX + cellWidth / 2, gridY + cellHeight - 5);
+                
+                shapeIdx++;
+            }
+        }
+    }
+
+    /**
+     * Draw a shape scaled to fit within a grid cell
+     */
+    _drawShapeInGridCell(shape, gridX, gridY, cellWidth, cellHeight, cellSize) {
+        const bounds = shape.getBounds();
+        const shapeWidth = (bounds.maxX - bounds.minX + 1) * cellSize;
+        const shapeHeight = (bounds.maxY - bounds.minY + 1) * cellSize;
+        
+        // Center the shape in the grid cell
+        const offsetX = gridX + (cellWidth - shapeWidth) / 2 - (bounds.minX * cellSize);
+        const offsetY = gridY + (cellHeight - shapeHeight) / 2 - (bounds.minY * cellSize) - 10; // -10 for label space
+        
+        const colors = CONFIG.getUI().colors;
+        
+        // Draw shape cells
+        for (const cell of shape.getCells()) {
+            const x = cell.x * cellSize + offsetX;
+            const y = cell.y * cellSize + offsetY;
+            
+            this.ctx.fillStyle = colors.shape;
+            this.ctx.fillRect(x, y, cellSize, cellSize);
+            
+            this.ctx.strokeStyle = colors.grid;
+            this.ctx.lineWidth = 0.5;
+            this.ctx.strokeRect(x, y, cellSize, cellSize);
+        }
+    }
+
+    /**
      * Render empty state message
      */
     _renderEmptyState() {
