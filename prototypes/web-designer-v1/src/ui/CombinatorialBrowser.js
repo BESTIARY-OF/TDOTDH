@@ -12,7 +12,7 @@ class CombinatorialBrowser {
         this.controlsContainer = document.getElementById(controlsContainerId);
 
         // Current state
-        this.currentRoomClass = RoomClass.AREA_10;
+        this.currentRoomClass = RoomClass.YANG_8_YIN_4;
         this.allShapes = [];
         this.currentShapeIndex = 0;
         this.currentShape = null;
@@ -35,7 +35,7 @@ class CombinatorialBrowser {
     /**
      * Initialize browser with a room class
      */
-    async initialize(roomClass = RoomClass.AREA_10, maxShapes = 100) {
+    async initialize(roomClass = RoomClass.YANG_8_YIN_4, maxShapes = 100) {
         this.currentRoomClass = roomClass;
         this.maxShapes = maxShapes;
         

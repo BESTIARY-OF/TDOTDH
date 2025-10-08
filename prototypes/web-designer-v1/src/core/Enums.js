@@ -5,15 +5,16 @@
  */
 
 /**
- * Room classification by area
+ * Room classification by yin/yang balance (PRIMARY)
+ * Area is DERIVED: yang + yin/2
  */
 const RoomClass = {
-    NUCLEUS: 'nucleus',        // Room 0: Area 1
-    LOBBY: 'lobby',            // Room 1: Area 13
-    AREA_8: 'area-8',          // Rooms 3, 5
-    AREA_9: 'area-9',          // Room 7
-    AREA_10: 'area-10',        // Rooms 2, 4, 6, 8, 9
-    AREA_11: 'area-11'         // Room 10
+    NUCLEUS: 'nucleus',              // Room 0: 1 avatar, 2 yin appendages (special)
+    LOBBY: 'lobby',                  // Room 1: 12 yang disciples (special)
+    YANG_4_YIN_8: 'yang-4-yin-8',   // Rooms 3, 5 (Area ~8)
+    YANG_6_YIN_6: 'yang-6-yin-6',   // Room 7 (Area ~9)
+    YANG_8_YIN_4: 'yang-8-yin-4',   // Rooms 2, 4, 6, 8, 9 (Area ~10)
+    YANG_10_YIN_2: 'yang-10-yin-2'  // Room 10 (Area ~11)
 };
 
 /**
