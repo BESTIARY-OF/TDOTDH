@@ -3,346 +3,482 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>TDOTDH Dungeon Designer v1</title>
-    <link rel="stylesheet" href="assets/styles/main.css">
-    <link rel="stylesheet" href="assets/styles/graph-paper.css">
+    <title>TDOTDH Combinatorial Browser</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: #f5f5f5;
+            padding: 20px;
+        }
+
+        .app-header {
+            text-align: center;
+            margin-bottom: 20px;
+        }
+
+        .app-header h1 {
+            color: #1976d2;
+            font-size: 28px;
+            margin-bottom: 5px;
+        }
+
+        .app-header h2 {
+            color: #666;
+            font-size: 16px;
+            font-weight: normal;
+        }
+
+        .browser-container {
+            max-width: 1400px;
+            margin: 0 auto;
+            background: white;
+            border-radius: 8px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+            overflow: hidden;
+        }
+
+        .depth-display {
+            background: #1976d2;
+            color: white;
+            padding: 15px 20px;
+            font-size: 14px;
+            font-family: 'Courier New', monospace;
+        }
+
+        .main-content {
+            display: grid;
+            grid-template-columns: 250px minmax(400px, 1fr) 300px;
+            gap: 0;
+            min-height: 600px;
+            overflow-x: auto;
+        }
+        
+        @media (max-width: 1200px) {
+            .main-content {
+                grid-template-columns: 200px minmax(300px, 1fr) 250px;
+            }
+        }
+        
+        @media (max-width: 900px) {
+            .main-content {
+                grid-template-columns: 1fr;
+                grid-template-rows: auto auto auto;
+            }
+        }
+
+        .sidebar {
+            background: #fafafa;
+            border-right: 1px solid #e0e0e0;
+            padding: 20px;
+        }
+
+        .sidebar h3 {
+            font-size: 14px;
+            text-transform: uppercase;
+            color: #666;
+            margin-bottom: 15px;
+            padding-bottom: 8px;
+            border-bottom: 2px solid #e0e0e0;
+        }
+
+        .control-group {
+            margin-bottom: 25px;
+        }
+
+        .control-group label {
+            display: block;
+            font-size: 12px;
+            color: #666;
+            margin-bottom: 5px;
+        }
+
+        .control-group select,
+        .control-group button {
+            width: 100%;
+            padding: 8px 12px;
+            border: 1px solid #ccc;
+            border-radius: 4px;
+            font-size: 13px;
+            cursor: pointer;
+            background: white;
+        }
+
+        .control-group button {
+            background: #1976d2;
+            color: white;
+            border: none;
+            font-weight: 500;
+            transition: background 0.2s;
+        }
+
+        .control-group button:hover {
+            background: #1565c0;
+        }
+
+        .control-group button:disabled {
+            background: #ccc;
+            cursor: not-allowed;
+        }
+
+        .nav-buttons {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 8px;
+            margin-top: 10px;
+        }
+
+        .nav-buttons button {
+            padding: 10px;
+            font-size: 12px;
+        }
+
+        .canvas-area {
+            padding: 20px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            min-width: 0; /* Allow flex shrinking */
+            overflow: hidden;
+        }
+
+        canvas {
+            border: 1px solid #e0e0e0;
+            border-radius: 4px;
+            box-shadow: 0 1px 4px rgba(0,0,0,0.1);
+            max-width: 100%;
+            height: auto;
+        }
+
+        .info-panel {
+            background: #fafafa;
+            border-left: 1px solid #e0e0e0;
+            padding: 20px;
+            overflow-y: auto;
+        }
+
+        .info-section {
+            margin-bottom: 25px;
+        }
+
+        .info-section h3 {
+            font-size: 14px;
+            text-transform: uppercase;
+            color: #666;
+            margin-bottom: 10px;
+            padding-bottom: 8px;
+            border-bottom: 2px solid #e0e0e0;
+        }
+
+        .stat-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 10px;
+            font-size: 12px;
+        }
+
+        .stat-item {
+            background: white;
+            padding: 10px;
+            border-radius: 4px;
+            border: 1px solid #e0e0e0;
+        }
+
+        .stat-label {
+            color: #666;
+            font-size: 11px;
+            text-transform: uppercase;
+            margin-bottom: 4px;
+        }
+
+        .stat-value {
+            color: #333;
+            font-size: 18px;
+            font-weight: 600;
+        }
+
+        .loading {
+            text-align: center;
+            padding: 40px;
+            color: #666;
+        }
+
+        .spinner {
+            display: inline-block;
+            width: 40px;
+            height: 40px;
+            border: 4px solid #f3f3f3;
+            border-top: 4px solid #1976d2;
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+            margin-bottom: 15px;
+        }
+
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+    </style>
 </head>
 <body>
-    <div id="app">
-        <header class="app-header">
-            <h1>The Dungeons Of The Disco Horses</h1>
-            <h2>Dungeon Designer v1.0 (Prototype)</h2>
-        </header>
+    <header class="app-header">
+        <h1><!-- Populated from config --></h1>
+        <h2><!-- Populated from config --></h2>
+    </header>
 
-        <div class="app-container">
-            <!-- Tool Panel -->
-            <aside class="tool-panel">
-                <section class="tool-section">
-                    <h3>Room Designer</h3>
-                    <div class="tool-group">
-                        <button id="draw-tool" class="tool-btn active">Draw Room</button>
-                        <button id="erase-tool" class="tool-btn">Erase</button>
-                        <button id="clear-tool" class="tool-btn">Clear All</button>
-                    </div>
-                </section>
+    <div class="browser-container">
+        <div class="depth-display" id="depth-display">
+            Loading...
+        </div>
 
-                <section class="constraint-section">
-                    <h3>Constraints</h3>
-                    <div class="constraint-group">
-                        <label>
-                            Target Area:
-                            <input type="number" id="target-area" value="10" min="1" max="25">
-                        </label>
-                        <div class="area-display">
-                            Current Area: <span id="current-area">0</span>
-                        </div>
-                    </div>
+        <div class="main-content">
+            <!-- Left Sidebar: Controls -->
+            <aside class="sidebar">
+                <h3>Room Class</h3>
+                <div class="control-group">
+                    <label>Select Room Type:</label>
+                    <select id="room-class-select">
+                        <!-- Populated from config -->
+                    </select>
+                </div>
 
-                    <div class="constraint-group">
-                        <label>
-                            <input type="checkbox" id="contiguity-check" checked>
-                            Enforce Contiguity
-                        </label>
-                        <label>
-                            <input type="checkbox" id="symmetry-x">
-                            Bilateral Symmetry (X-axis)
-                        </label>
-                        <label>
-                            <input type="checkbox" id="symmetry-y">
-                            Bilateral Symmetry (Y-axis)
-                        </label>
+                <h3>Shape Navigation</h3>
+                <div class="control-group">
+                    <label>Current Shape:</label>
+                    <div id="shape-counter">- of -</div>
+                    <div class="nav-buttons">
+                        <button id="prev-shape">◄ Prev</button>
+                        <button id="next-shape">Next ►</button>
                     </div>
-                </section>
+                </div>
 
-                <section class="room-templates">
-                    <h3>Room Templates</h3>
-                    <div class="template-group">
-                        <button class="template-btn" data-template="h-shape">H-Shape (A=10)</button>
-                        <button class="template-btn" data-template="cross">Cross (A=9)</button>
-                        <button class="template-btn" data-template="square">Square (A=9)</button>
-                    </div>
-                </section>
+                <h3>Mob Placement</h3>
+                <div class="control-group">
+                    <label>Placement Strategy:</label>
+                    <select id="strategy-select">
+                        <!-- Populated from config -->
+                    </select>
+                    <button id="enumerate-placements">Enumerate Placements</button>
+                </div>
 
-                <section class="math-display">
-                    <h3>Combinatorics</h3>
-                    <div class="math-info">
-                        <div>Available Squares: <span id="available-squares">100</span></div>
-                        <div>Room Area: <span id="room-area">0</span></div>
-                        <div>Combinations: <span id="combinations">0</span></div>
+                <div class="control-group">
+                    <label>Current Placement:</label>
+                    <div id="placement-counter">Not enumerated</div>
+                    <div class="nav-buttons">
+                        <button id="prev-placement" disabled>◄ Prev</button>
+                        <button id="next-placement" disabled>Next ►</button>
                     </div>
-                </section>
+                </div>
             </aside>
 
-            <!-- Main Canvas Area -->
-            <main class="canvas-container">
-                <div class="canvas-wrapper">
-                    <canvas id="graph-paper" width="500" height="500"></canvas>
-                    <div class="canvas-overlay">
-                        <div class="status-display">
-                            <span id="status-message">Ready to design</span>
+            <!-- Center: Canvas -->
+            <main class="canvas-area">
+                <canvas id="main-canvas" width="700" height="600"></canvas>
+            </main>
+
+            <!-- Right Sidebar: Info -->
+            <aside class="info-panel">
+                <div class="info-section">
+                    <h3>Shape Statistics</h3>
+                    <div class="stat-grid" id="shape-stats">
+                        <div class="stat-item">
+                            <div class="stat-label">Area</div>
+                            <div class="stat-value" id="stat-area">-</div>
+                        </div>
+                        <div class="stat-item">
+                            <div class="stat-label">Size</div>
+                            <div class="stat-value" id="stat-size">-</div>
+                        </div>
+                        <div class="stat-item">
+                            <div class="stat-label">Perimeter</div>
+                            <div class="stat-value" id="stat-perimeter">-</div>
+                        </div>
+                        <div class="stat-item">
+                            <div class="stat-label">Holes</div>
+                            <div class="stat-value" id="stat-holes">-</div>
                         </div>
                     </div>
                 </div>
-            </main>
 
-            <!-- Configuration Panel -->
-            <aside class="config-panel">
-                <section class="config-section">
-                    <h3>Configuration</h3>
-                    <div class="config-actions">
-                        <button id="export-yaml">Export YAML</button>
-                        <button id="import-yaml">Import YAML</button>
-                        <button id="save-template">Save Template</button>
+                <div class="info-section">
+                    <h3>Combinatorial Depth</h3>
+                    <div id="depth-info" style="font-size: 12px; line-height: 1.6; color: #666;">
+                        <p><strong>Current Path:</strong></p>
+                        <p id="path-display">Select a room class to begin</p>
                     </div>
-                </section>
+                </div>
 
-                <section class="yaml-preview">
-                    <h3>YAML Preview</h3>
-                    <textarea id="yaml-output" readonly rows="20"></textarea>
-                </section>
-
-                <section class="validation">
-                    <h3>Validation</h3>
-                    <div id="validation-messages"></div>
-                </section>
+                <div class="info-section">
+                    <h3>System Info</h3>
+                    <div style="font-size: 11px; color: #666; line-height: 1.6;">
+                        <p><strong>100-Square, 122-Mob System</strong></p>
+                        <p>Inner Circle: 14 mobs (avatar + 2 yin + 12 yang)</p>
+                        <p>Emanations: 108 mobs (12 per room × 9 rooms)</p>
+                        <p><strong>Navigation:</strong> From instance → supernal combinatorics → all alternatives</p>
+                    </div>
+                </div>
             </aside>
         </div>
     </div>
 
-    <!-- Scripts -->
-    <script src="src/math/Combinatorics.js"></script>
-    <script src="src/math/Geometry.js"></script>
-    <script src="src/math/Symmetry.js"></script>
-    <script src="src/core/GraphRenderer.js"></script>
-    <script src="src/core/RoomDesigner.js"></script>
-    <script src="src/core/ConstraintSolver.js"></script>
-    <script src="src/core/ConfigManager.js"></script>
-    <script src="src/ui/ToolPanel.js"></script>
-    <script src="src/ui/PropertyEditor.js"></script>
-    <script src="src/ui/ConfigViewer.js"></script>
+    <!-- Scripts: Configuration (load first) -->
+    <script src="src/core/SystemConfig.js"></script>
+    
+    <!-- Scripts: Core Domain -->
+    <script src="src/core/Enums.js"></script>
+    <script src="src/core/GridCell.js"></script>
+    <script src="src/core/RoomShape.js"></script>
+    <script src="src/core/MobPlacement.js"></script>
+    <script src="src/core/Configurations.js"></script>
+    
+    <!-- Scripts: Shape Analysis -->
+    <script src="src/core/ShapeTransforms.js"></script>
+    <script src="src/core/ShapeAnalysis.js"></script>
+    <script src="src/core/ShapeEnumerator.js"></script>
+    
+    <!-- Scripts: Mob Placement -->
+    <script src="src/core/MobPlacementGenerator.js"></script>
+    
+    <!-- Scripts: UI -->
+    <script src="src/ui/BrowserRenderer.js"></script>
+    <script src="src/ui/CombinatorialBrowser.js"></script>
+    
     <script>
         // Initialize application
-        document.addEventListener('DOMContentLoaded', function() {
-            const app = new DungeonDesigner();
-            app.initialize();
+        let browser;
+
+        document.addEventListener('DOMContentLoaded', async function() {
+            // Load configuration first
+            await CONFIG.load();
+            
+            // Populate UI from config
+            populateRoomClassSelect();
+            populateStrategySelect();
+            updateHeaderFromConfig();
+            
+            // Create browser instance
+            browser = new CombinatorialBrowser('main-canvas', 'depth-display');
+
+            // Wire up controls
+            document.getElementById('room-class-select').addEventListener('change', async (e) => {
+                await browser.changeRoomClass(e.target.value);
+                updateUI();
+            });
+
+            document.getElementById('prev-shape').addEventListener('click', () => {
+                browser.previousShape();
+                updateUI();
+            });
+
+            document.getElementById('next-shape').addEventListener('click', () => {
+                browser.nextShape();
+                updateUI();
+            });
+
+            document.getElementById('enumerate-placements').addEventListener('click', async () => {
+                await browser.enumeratePlacements();
+                updateUI();
+            });
+
+            document.getElementById('strategy-select').addEventListener('change', async (e) => {
+                await browser.changeStrategy(e.target.value);
+                updateUI();
+            });
+
+            document.getElementById('prev-placement').addEventListener('click', () => {
+                browser.previousPlacement();
+                updateUI();
+            });
+
+            document.getElementById('next-placement').addEventListener('click', () => {
+                browser.nextPlacement();
+                updateUI();
+            });
+
+            // Initialize with default room class
+            await browser.initialize(RoomClass.AREA_10);
+            updateUI();
         });
 
-        // Main application class
-        class DungeonDesigner {
-            constructor() {
-                this.canvas = document.getElementById('graph-paper');
-                this.ctx = this.canvas.getContext('2d');
-                this.gridSize = 10;
-                this.cellSize = 40;
+        function populateRoomClassSelect() {
+            const select = document.getElementById('room-class-select');
+            const roomClasses = CONFIG.getAllRoomClasses();
+            
+            roomClasses.forEach(rcKey => {
+                const rc = CONFIG.getRoomClass(rcKey);
+                const option = document.createElement('option');
+                option.value = rcKey;
+                option.textContent = rc.label;
+                if (rcKey === 'area-10') option.selected = true;
+                select.appendChild(option);
+            });
+        }
 
-                this.graphRenderer = new GraphRenderer(this.canvas, this.gridSize, this.cellSize);
-                this.roomDesigner = new RoomDesigner();
-                this.constraintSolver = new ConstraintSolver();
-                this.configManager = new ConfigManager();
+        function populateStrategySelect() {
+            const select = document.getElementById('strategy-select');
+            const strategies = CONFIG.getAllStrategies();
+            
+            strategies.forEach(stratKey => {
+                const strat = CONFIG.getStrategy(stratKey);
+                const option = document.createElement('option');
+                option.value = stratKey;
+                option.textContent = strat.label;
+                if (stratKey === 'yang-first') option.selected = true;
+                select.appendChild(option);
+            });
+        }
 
-                this.currentRoom = new Set(); // Set of filled squares
-                this.isDrawing = false;
-                this.drawMode = 'draw'; // 'draw' or 'erase'
+        function updateHeaderFromConfig() {
+            const ui = CONFIG.getUI();
+            document.querySelector('.app-header h1').textContent = ui.title;
+            document.querySelector('.app-header h2').textContent = 
+                `${ui.subtitle} - ${ui.version}`;
+        }
+
+        function updateUI() {
+            // Update shape counter
+            const shapeCounter = document.getElementById('shape-counter');
+            shapeCounter.textContent = `${browser.currentShapeIndex + 1} of ${browser.allShapes.length}`;
+
+            // Update placement counter
+            const placementCounter = document.getElementById('placement-counter');
+            if (browser.allPlacements.length > 0) {
+                placementCounter.textContent = `${browser.currentPlacementIndex + 1} of ${browser.allPlacements.length}`;
+                document.getElementById('prev-placement').disabled = browser.currentPlacementIndex === 0;
+                document.getElementById('next-placement').disabled = browser.currentPlacementIndex >= browser.allPlacements.length - 1;
+            } else {
+                placementCounter.textContent = 'Not enumerated';
+                document.getElementById('prev-placement').disabled = true;
+                document.getElementById('next-placement').disabled = true;
             }
 
-            initialize() {
-                this.setupEventListeners();
-                this.graphRenderer.drawGrid();
-                this.updateUI();
+            // Update button states
+            document.getElementById('prev-shape').disabled = browser.currentShapeIndex === 0;
+            document.getElementById('next-shape').disabled = browser.currentShapeIndex >= browser.allShapes.length - 1;
+
+            // Update stats
+            if (browser.currentShape) {
+                const stats = browser.shapeEnumerator.getShapeStats(browser.currentShape);
+                document.getElementById('stat-area').textContent = stats.area;
+                document.getElementById('stat-size').textContent = `${stats.width}×${stats.height}`;
+                document.getElementById('stat-perimeter').textContent = stats.perimeter;
+                document.getElementById('stat-holes').textContent = stats.holes;
             }
 
-            setupEventListeners() {
-                // Canvas events
-                this.canvas.addEventListener('mousedown', this.handleMouseDown.bind(this));
-                this.canvas.addEventListener('mousemove', this.handleMouseMove.bind(this));
-                this.canvas.addEventListener('mouseup', this.handleMouseUp.bind(this));
-
-                // Tool events
-                document.getElementById('draw-tool').addEventListener('click', () => this.setDrawMode('draw'));
-                document.getElementById('erase-tool').addEventListener('click', () => this.setDrawMode('erase'));
-                document.getElementById('clear-tool').addEventListener('click', () => this.clearRoom());
-
-                // Constraint events
-                document.getElementById('target-area').addEventListener('input', this.updateConstraints.bind(this));
-                document.getElementById('contiguity-check').addEventListener('change', this.updateConstraints.bind(this));
-                document.getElementById('symmetry-x').addEventListener('change', this.updateConstraints.bind(this));
-                document.getElementById('symmetry-y').addEventListener('change', this.updateConstraints.bind(this));
-
-                // Template events
-                document.querySelectorAll('.template-btn').forEach(btn => {
-                    btn.addEventListener('click', (e) => this.loadTemplate(e.target.dataset.template));
-                });
-
-                // Config events
-                document.getElementById('export-yaml').addEventListener('click', this.exportYAML.bind(this));
+            // Update depth path
+            const pathDisplay = document.getElementById('path-display');
+            let path = `${browser.currentRoomClass}`;
+            path += ` → Shape ${browser.currentShapeIndex + 1}/${browser.allShapes.length}`;
+            if (browser.allPlacements.length > 0) {
+                path += ` → ${browser.currentStrategy}`;
+                path += ` → Placement ${browser.currentPlacementIndex + 1}/${browser.allPlacements.length}`;
             }
-
-            handleMouseDown(e) {
-                this.isDrawing = true;
-                this.handleMouseMove(e);
-            }
-
-            handleMouseMove(e) {
-                if (!this.isDrawing) return;
-
-                const rect = this.canvas.getBoundingClientRect();
-                const x = e.clientX - rect.left;
-                const y = e.clientY - rect.top;
-
-                const gridX = Math.floor(x / this.cellSize);
-                const gridY = Math.floor(y / this.cellSize);
-
-                if (gridX >= 0 && gridX < this.gridSize && gridY >= 0 && gridY < this.gridSize) {
-                    const cellKey = `${gridX},${gridY}`;
-
-                    if (this.drawMode === 'draw') {
-                        this.currentRoom.add(cellKey);
-                    } else {
-                        this.currentRoom.delete(cellKey);
-                    }
-
-                    this.redrawCanvas();
-                    this.updateUI();
-                }
-            }
-
-            handleMouseUp(e) {
-                this.isDrawing = false;
-            }
-
-            setDrawMode(mode) {
-                this.drawMode = mode;
-                document.querySelectorAll('.tool-btn').forEach(btn => btn.classList.remove('active'));
-                document.getElementById(mode + '-tool').classList.add('active');
-            }
-
-            clearRoom() {
-                this.currentRoom.clear();
-                this.redrawCanvas();
-                this.updateUI();
-            }
-
-            redrawCanvas() {
-                this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
-                this.graphRenderer.drawGrid();
-
-                // Draw filled squares
-                this.currentRoom.forEach(cellKey => {
-                    const [x, y] = cellKey.split(',').map(Number);
-                    this.graphRenderer.fillSquare(x, y, '#4CAF50');
-                });
-            }
-
-            updateUI() {
-                const area = this.currentRoom.size;
-                const targetArea = parseInt(document.getElementById('target-area').value);
-                const availableSquares = 100 - area;
-
-                document.getElementById('current-area').textContent = area;
-                document.getElementById('room-area').textContent = area;
-                document.getElementById('available-squares').textContent = availableSquares;
-
-                // Calculate combinations for remaining placements if room is not complete
-                if (area < targetArea) {
-                    const remaining = targetArea - area;
-                    const combinations = Combinatorics.combination(availableSquares, remaining);
-                    document.getElementById('combinations').textContent = combinations.toLocaleString();
-                } else {
-                    document.getElementById('combinations').textContent = '1';
-                }
-
-                // Validate constraints
-                this.validateConstraints();
-
-                // Update YAML preview
-                this.updateYAMLPreview();
-            }
-
-            validateConstraints() {
-                const messages = [];
-                const area = this.currentRoom.size;
-                const targetArea = parseInt(document.getElementById('target-area').value);
-
-                if (area !== targetArea) {
-                    messages.push(`Area mismatch: ${area}/${targetArea}`);
-                }
-
-                if (document.getElementById('contiguity-check').checked) {
-                    if (!this.constraintSolver.isContiguous(this.currentRoom)) {
-                        messages.push('Room is not contiguous');
-                    }
-                }
-
-                const validationEl = document.getElementById('validation-messages');
-                validationEl.innerHTML = messages.map(msg =>
-                    `<div class="validation-error">${msg}</div>`
-                ).join('');
-
-                // Update status
-                const statusEl = document.getElementById('status-message');
-                if (messages.length === 0 && area === targetArea) {
-                    statusEl.textContent = 'Valid room configuration';
-                    statusEl.className = 'status-valid';
-                } else {
-                    statusEl.textContent = messages[0] || 'Designing...';
-                    statusEl.className = 'status-invalid';
-                }
-            }
-
-            updateYAMLPreview() {
-                const config = this.configManager.generateConfig(this.currentRoom, {
-                    targetArea: parseInt(document.getElementById('target-area').value),
-                    contiguity: document.getElementById('contiguity-check').checked,
-                    symmetryX: document.getElementById('symmetry-x').checked,
-                    symmetryY: document.getElementById('symmetry-y').checked
-                });
-
-                document.getElementById('yaml-output').value = config;
-            }
-
-            exportYAML() {
-                const yamlContent = document.getElementById('yaml-output').value;
-                const blob = new Blob([yamlContent], { type: 'text/yaml' });
-                const url = URL.createObjectURL(blob);
-                const a = document.createElement('a');
-                a.href = url;
-                a.download = 'room-config.yaml';
-                a.click();
-                URL.revokeObjectURL(url);
-            }
-
-            loadTemplate(templateName) {
-                this.currentRoom.clear();
-
-                // Define template patterns
-                const templates = {
-                    'h-shape': [
-                        '3,2', '4,2', '6,2', '7,2',  // top horizontal
-                        '5,3',                       // center vertical
-                        '3,4', '4,4', '5,4', '6,4', '7,4'  // bottom horizontal
-                    ],
-                    'cross': [
-                        '5,2',                       // top
-                        '4,3', '5,3', '6,3',        // middle horizontal
-                        '5,4',                       // center
-                        '4,5', '5,5', '6,5',        // middle horizontal
-                        '5,6'                        // bottom
-                    ],
-                    'square': [
-                        '4,3', '5,3', '6,3',        // top row
-                        '4,4', '5,4', '6,4',        // middle row
-                        '4,5', '5,5', '6,5'         // bottom row
-                    ]
-                };
-
-                if (templates[templateName]) {
-                    templates[templateName].forEach(cell => {
-                        this.currentRoom.add(cell);
-                    });
-                    this.redrawCanvas();
-                    this.updateUI();
-                }
-            }
+            pathDisplay.textContent = path;
         }
     </script>
 </body>

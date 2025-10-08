@@ -1,0 +1,15 @@
+{
+  "name": "web-designer-v1",
+  "version": "1.0.0",
+  "description": "First prototype of the TDOTDH dungeon designer web application. This is a proof-of-concept implementation focusing on core functionality and user experience validation.",
+  "main": "test-browser.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "puppeteer": "^24.23.0"
+  }
+}
