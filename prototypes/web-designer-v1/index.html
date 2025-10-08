@@ -259,6 +259,13 @@
 
                 <h3>Mob Placement</h3>
                 <div class="control-group">
+                    <label>
+                        <input type="checkbox" id="show-mobs-checkbox">
+                        Show Mobs
+                    </label>
+                </div>
+                
+                <div class="control-group">
                     <label>Placement Strategy:</label>
                     <select id="strategy-select">
                         <!-- Populated from config -->
@@ -387,8 +394,19 @@
                 updateUI();
             });
 
+            document.getElementById('show-mobs-checkbox').addEventListener('change', (e) => {
+                browser.showMobs = e.target.checked;
+                browser.render();
+                updateUI();
+            });
+
             document.getElementById('enumerate-placements').addEventListener('click', async () => {
                 await browser.enumeratePlacements();
+                // Enable mob visibility when placements exist
+                if (browser.allPlacements.length > 0) {
+                    browser.showMobs = true;
+                    document.getElementById('show-mobs-checkbox').checked = true;
+                }
                 updateUI();
             });
 

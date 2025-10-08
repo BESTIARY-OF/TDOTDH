@@ -17,7 +17,12 @@ class CombinatorialBrowser {
         this.currentShapeIndex = 0;
         this.currentShape = null;
 
+        // Global UI state (persists across shape navigation)
         this.currentStrategy = PlacementStrategy.YANG_FIRST;
+        this.showMobs = false; // Start with mobs hidden
+        
+        // Per-shape placement state (cached by shape index)
+        this.placementCache = {}; // { shapeIndex: { placements: [], index: 0 } }
         this.allPlacements = [];
         this.currentPlacementIndex = 0;
         this.currentPlacement = null;
@@ -100,10 +105,17 @@ class CombinatorialBrowser {
         this.currentShapeIndex = index;
         this.currentShape = this.allShapes[index];
 
-        // Reset placement state
-        this.allPlacements = [];
-        this.currentPlacementIndex = 0;
-        this.currentPlacement = null;
+        // Restore cached placements for this shape if available
+        if (this.placementCache[index]) {
+            this.allPlacements = this.placementCache[index].placements;
+            this.currentPlacementIndex = this.placementCache[index].index;
+            this.currentPlacement = this.allPlacements[this.currentPlacementIndex];
+        } else {
+            // No cached placements yet
+            this.allPlacements = [];
+            this.currentPlacementIndex = 0;
+            this.currentPlacement = null;
+        }
 
         this.render();
         this.updateUI();
@@ -138,6 +150,12 @@ class CombinatorialBrowser {
                 break;
             }
         }
+        
+        // Cache placements for this shape
+        this.placementCache[this.currentShapeIndex] = {
+            placements: this.allPlacements,
+            index: 0
+        };
 
         this.showStatus(`Enumeration complete: ${this.allPlacements.length} placements`);
 
@@ -175,6 +193,12 @@ class CombinatorialBrowser {
         if (this.currentPlacementIndex < this.allPlacements.length - 1) {
             this.currentPlacementIndex++;
             this.currentPlacement = this.allPlacements[this.currentPlacementIndex];
+            
+            // Update cache
+            if (this.placementCache[this.currentShapeIndex]) {
+                this.placementCache[this.currentShapeIndex].index = this.currentPlacementIndex;
+            }
+            
             this.render();
             this.updateUI();
         }
@@ -187,9 +211,24 @@ class CombinatorialBrowser {
         if (this.currentPlacementIndex > 0) {
             this.currentPlacementIndex--;
             this.currentPlacement = this.allPlacements[this.currentPlacementIndex];
+            
+            // Update cache
+            if (this.placementCache[this.currentShapeIndex]) {
+                this.placementCache[this.currentShapeIndex].index = this.currentPlacementIndex;
+            }
+            
             this.render();
             this.updateUI();
         }
+    }
+    
+    /**
+     * Toggle mob visibility
+     */
+    toggleMobVisibility() {
+        this.showMobs = !this.showMobs;
+        this.render();
+        this.updateUI();
     }
 
     /**
@@ -215,10 +254,11 @@ class CombinatorialBrowser {
      * Render current state to canvas
      */
     render() {
-        // Delegate to renderer
+        // Delegate to renderer - only show mobs if visibility enabled
+        const mobsToRender = this.showMobs ? (this.currentPlacement || []) : [];
         this.renderer.renderShapeWithMobs(
             this.currentShape,
-            this.currentPlacement || []
+            mobsToRender
         );
     }
 
