@@ -20,6 +20,7 @@ class CombinatorialBrowser {
         // Global UI state (persists across shape navigation)
         this.currentStrategy = PlacementStrategy.YANG_FIRST;
         this.showMobs = false; // Start with mobs hidden
+        this.pageSize = 9; // Default page size for grid navigation
         
         // Per-shape placement state (cached by shape index)
         this.placementCache = {}; // { shapeIndex: { placements: [], index: 0 } }
@@ -187,6 +188,28 @@ class CombinatorialBrowser {
     }
 
     /**
+     * Navigate to next page of shapes
+     */
+    nextShapePage() {
+        const nextIndex = Math.min(
+            this.currentShapeIndex + this.pageSize,
+            this.allShapes.length - 1
+        );
+        this.loadShape(nextIndex);
+    }
+
+    /**
+     * Navigate to previous page of shapes
+     */
+    previousShapePage() {
+        const prevIndex = Math.max(
+            this.currentShapeIndex - this.pageSize,
+            0
+        );
+        this.loadShape(prevIndex);
+    }
+
+    /**
      * Navigate to next placement
      */
     nextPlacement() {
@@ -222,6 +245,50 @@ class CombinatorialBrowser {
         }
     }
     
+    /**
+     * Navigate to next page of placements
+     */
+    nextPlacementPage() {
+        const nextIndex = Math.min(
+            this.currentPlacementIndex + this.pageSize,
+            this.allPlacements.length - 1
+        );
+        if (nextIndex !== this.currentPlacementIndex) {
+            this.currentPlacementIndex = nextIndex;
+            this.currentPlacement = this.allPlacements[this.currentPlacementIndex];
+            
+            // Update cache
+            if (this.placementCache[this.currentShapeIndex]) {
+                this.placementCache[this.currentShapeIndex].index = this.currentPlacementIndex;
+            }
+            
+            this.render();
+            this.updateUI();
+        }
+    }
+
+    /**
+     * Navigate to previous page of placements
+     */
+    previousPlacementPage() {
+        const prevIndex = Math.max(
+            this.currentPlacementIndex - this.pageSize,
+            0
+        );
+        if (prevIndex !== this.currentPlacementIndex) {
+            this.currentPlacementIndex = prevIndex;
+            this.currentPlacement = this.allPlacements[this.currentPlacementIndex];
+            
+            // Update cache
+            if (this.placementCache[this.currentShapeIndex]) {
+                this.placementCache[this.currentShapeIndex].index = this.currentPlacementIndex;
+            }
+            
+            this.render();
+            this.updateUI();
+        }
+    }
+
     /**
      * Toggle mob visibility
      */
@@ -269,11 +336,21 @@ class CombinatorialBrowser {
         const depthDisplay = document.getElementById('depth-display');
         if (depthDisplay) {
             let depthText = `${this.currentRoomClass} → `;
+            
+            // Shape counter with page info
+            const shapePage = Math.floor(this.currentShapeIndex / this.pageSize) + 1;
+            const totalShapePages = Math.ceil(this.allShapes.length / this.pageSize);
             depthText += `Shape ${this.currentShapeIndex + 1} of ${this.allShapes.length}`;
+            depthText += ` (Page ${shapePage}/${totalShapePages})`;
             
             if (this.allPlacements.length > 0) {
                 depthText += ` → ${this.currentStrategy} → `;
+                
+                // Placement counter with page info
+                const placementPage = Math.floor(this.currentPlacementIndex / this.pageSize) + 1;
+                const totalPlacementPages = Math.ceil(this.allPlacements.length / this.pageSize);
                 depthText += `Placement ${this.currentPlacementIndex + 1} of ${this.allPlacements.length}`;
+                depthText += ` (Page ${placementPage}/${totalPlacementPages})`;
             }
 
             depthDisplay.textContent = depthText;

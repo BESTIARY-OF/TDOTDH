@@ -255,6 +255,10 @@
                         <button id="prev-shape">◄ Prev</button>
                         <button id="next-shape">Next ►</button>
                     </div>
+                    <div class="nav-buttons" style="margin-top: 8px;">
+                        <button id="prev-shape-page">◄◄ Page</button>
+                        <button id="next-shape-page">Page ►►</button>
+                    </div>
                 </div>
 
                 <h3>Mob Placement</h3>
@@ -279,6 +283,10 @@
                     <div class="nav-buttons">
                         <button id="prev-placement" disabled>◄ Prev</button>
                         <button id="next-placement" disabled>Next ►</button>
+                    </div>
+                    <div class="nav-buttons" style="margin-top: 8px;">
+                        <button id="prev-placement-page" disabled>◄◄ Page</button>
+                        <button id="next-placement-page" disabled>Page ►►</button>
                     </div>
                 </div>
             </aside>
@@ -394,6 +402,16 @@
                 updateUI();
             });
 
+            document.getElementById('prev-shape-page').addEventListener('click', () => {
+                browser.previousShapePage();
+                updateUI();
+            });
+
+            document.getElementById('next-shape-page').addEventListener('click', () => {
+                browser.nextShapePage();
+                updateUI();
+            });
+
             document.getElementById('show-mobs-checkbox').addEventListener('change', (e) => {
                 browser.showMobs = e.target.checked;
                 browser.render();
@@ -422,6 +440,16 @@
 
             document.getElementById('next-placement').addEventListener('click', () => {
                 browser.nextPlacement();
+                updateUI();
+            });
+
+            document.getElementById('prev-placement-page').addEventListener('click', () => {
+                browser.previousPlacementPage();
+                updateUI();
+            });
+
+            document.getElementById('next-placement-page').addEventListener('click', () => {
+                browser.nextPlacementPage();
                 updateUI();
             });
 
@@ -466,25 +494,36 @@
         }
 
         function updateUI() {
-            // Update shape counter
+            // Update shape counter with page info
             const shapeCounter = document.getElementById('shape-counter');
-            shapeCounter.textContent = `${browser.currentShapeIndex + 1} of ${browser.allShapes.length}`;
+            const shapePage = Math.floor(browser.currentShapeIndex / browser.pageSize) + 1;
+            const totalShapePages = Math.ceil(browser.allShapes.length / browser.pageSize);
+            shapeCounter.textContent = `${browser.currentShapeIndex + 1} of ${browser.allShapes.length} (Page ${shapePage}/${totalShapePages})`;
 
-            // Update placement counter
+            // Update placement counter with page info
             const placementCounter = document.getElementById('placement-counter');
             if (browser.allPlacements.length > 0) {
-                placementCounter.textContent = `${browser.currentPlacementIndex + 1} of ${browser.allPlacements.length}`;
+                const placementPage = Math.floor(browser.currentPlacementIndex / browser.pageSize) + 1;
+                const totalPlacementPages = Math.ceil(browser.allPlacements.length / browser.pageSize);
+                placementCounter.textContent = `${browser.currentPlacementIndex + 1} of ${browser.allPlacements.length} (Page ${placementPage}/${totalPlacementPages})`;
+                
                 document.getElementById('prev-placement').disabled = browser.currentPlacementIndex === 0;
                 document.getElementById('next-placement').disabled = browser.currentPlacementIndex >= browser.allPlacements.length - 1;
+                document.getElementById('prev-placement-page').disabled = browser.currentPlacementIndex === 0;
+                document.getElementById('next-placement-page').disabled = browser.currentPlacementIndex >= browser.allPlacements.length - 1;
             } else {
                 placementCounter.textContent = 'Not enumerated';
                 document.getElementById('prev-placement').disabled = true;
                 document.getElementById('next-placement').disabled = true;
+                document.getElementById('prev-placement-page').disabled = true;
+                document.getElementById('next-placement-page').disabled = true;
             }
 
             // Update button states
             document.getElementById('prev-shape').disabled = browser.currentShapeIndex === 0;
             document.getElementById('next-shape').disabled = browser.currentShapeIndex >= browser.allShapes.length - 1;
+            document.getElementById('prev-shape-page').disabled = browser.currentShapeIndex === 0;
+            document.getElementById('next-shape-page').disabled = browser.currentShapeIndex >= browser.allShapes.length - 1;
 
             // Update stats
             if (browser.currentShape) {
