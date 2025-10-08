@@ -30,14 +30,15 @@ class CombinatorialBrowser {
     /**
      * Initialize browser with a room class
      */
-    async initialize(roomClass = RoomClass.AREA_10) {
+    async initialize(roomClass = RoomClass.AREA_10, maxShapes = 100) {
         this.currentRoomClass = roomClass;
+        this.maxShapes = maxShapes;
         
         // Show loading message
-        this.showStatus('Enumerating shapes...');
+        this.showStatus(`Enumerating up to ${maxShapes} shapes...`);
 
-        // Enumerate shapes (async to not block UI)
-        await this._enumerateShapesAsync(roomClass);
+        // Enumerate shapes using async generator
+        await this._enumerateShapesAsync(roomClass, maxShapes);
 
         // Load first shape
         if (this.allShapes.length > 0) {
@@ -50,16 +51,30 @@ class CombinatorialBrowser {
     }
 
     /**
-     * Enumerate shapes asynchronously
+     * Enumerate shapes using async generator (non-blocking)
      */
-    async _enumerateShapesAsync(roomClass) {
-        return new Promise((resolve) => {
-            setTimeout(() => {
-                const targetArea = this._getRoomClassArea(roomClass);
-                this.allShapes = this.shapeEnumerator.enumerateShapes(targetArea);
-                resolve();
-            }, 10);
-        });
+    async _enumerateShapesAsync(roomClass, maxShapes) {
+        this.allShapes = [];
+        const targetArea = this._getRoomClassArea(roomClass);
+        
+        const generator = this.shapeEnumerator.enumerateShapes(targetArea);
+        
+        for await (const shape of generator) {
+            this.allShapes.push(shape);
+            
+            // Update progress every 10 shapes
+            if (this.allShapes.length % 10 === 0) {
+                this.showStatus(`Found ${this.allShapes.length} shapes...`);
+            }
+            
+            // Stop at max shapes for prototype
+            if (this.allShapes.length >= maxShapes) {
+                console.log(`[Browser] Stopped at ${maxShapes} shapes limit`);
+                break;
+            }
+        }
+        
+        this.showStatus(`Enumeration complete: ${this.allShapes.length} shapes`);
     }
 
     /**
@@ -95,23 +110,36 @@ class CombinatorialBrowser {
     }
 
     /**
-     * Enumerate mob placements for current shape
+     * Enumerate mob placements for current shape (async generator, max 1000)
      */
-    async enumeratePlacements() {
+    async enumeratePlacements(maxPlacements = 1000) {
         if (!this.currentShape) return;
 
-        this.showStatus('Enumerating mob placements...');
+        this.showStatus(`Enumerating up to ${maxPlacements} placements...`);
+        this.allPlacements = [];
 
         const composition = this._getRoomClassMobComposition(this.currentRoomClass);
         this.mobPlacementGenerator = new MobPlacementGenerator(this.currentShape, composition);
 
-        // Enumerate asynchronously
-        await new Promise((resolve) => {
-            setTimeout(() => {
-                this.allPlacements = this.mobPlacementGenerator.generatePlacements(this.currentStrategy);
-                resolve();
-            }, 10);
-        });
+        // Generate placements using async generator
+        const generator = this.mobPlacementGenerator.generatePlacements(this.currentStrategy);
+        
+        for await (const placement of generator) {
+            this.allPlacements.push(placement);
+            
+            // Update progress every 100 placements
+            if (this.allPlacements.length % 100 === 0) {
+                this.showStatus(`Found ${this.allPlacements.length} placements...`);
+            }
+            
+            // Stop at max for prototype
+            if (this.allPlacements.length >= maxPlacements) {
+                console.log(`[Browser] Stopped at ${maxPlacements} placements limit`);
+                break;
+            }
+        }
+
+        this.showStatus(`Enumeration complete: ${this.allPlacements.length} placements`);
 
         if (this.allPlacements.length > 0) {
             this.currentPlacementIndex = 0;
@@ -213,11 +241,14 @@ class CombinatorialBrowser {
     }
 
     /**
-     * Show status message
+     * Show status message in UI
      */
     showStatus(message) {
-        console.log(message);
-        // TODO: Show in UI
+        console.log(`[Status] ${message}`);
+        const statusDisplay = document.getElementById('status-display');
+        if (statusDisplay) {
+            statusDisplay.textContent = message;
+        }
     }
 }
 
