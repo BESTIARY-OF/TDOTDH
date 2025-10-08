@@ -322,9 +322,12 @@ class CombinatorialBrowser {
      * Render current state to canvas
      */
     render() {
+        console.log('[Render] Mode:', this.viewMode, 'Shapes:', this.allShapes.length, 'Current index:', this.currentShapeIndex);
+        
         if (this.viewMode === 'grid') {
             // Grid view: show page of 9 shapes
             const pageStart = Math.floor(this.currentShapeIndex / this.pageSize) * this.pageSize;
+            console.log('[Render] Grid mode - pageStart:', pageStart, 'pageSize:', this.pageSize);
             this.renderer.renderShapeGrid(
                 this.allShapes,
                 pageStart,
@@ -333,6 +336,7 @@ class CombinatorialBrowser {
             );
         } else {
             // Single view: show one shape with mobs
+            console.log('[Render] Single mode - shape:', this.currentShape);
             const mobsToRender = this.showMobs ? (this.currentPlacement || []) : [];
             this.renderer.renderShapeWithMobs(
                 this.currentShape,
