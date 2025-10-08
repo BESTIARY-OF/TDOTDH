@@ -249,6 +249,11 @@
 
                 <h3>Shape Navigation</h3>
                 <div class="control-group">
+                    <label>View Mode:</label>
+                    <button id="toggle-view-mode">Grid View (3×3)</button>
+                </div>
+                
+                <div class="control-group">
                     <label>Current Shape:</label>
                     <div id="shape-counter">- of -</div>
                     <div class="nav-buttons">
@@ -392,6 +397,13 @@
                 updateUI();
             });
 
+            document.getElementById('toggle-view-mode').addEventListener('click', () => {
+                browser.toggleViewMode();
+                const btn = document.getElementById('toggle-view-mode');
+                btn.textContent = browser.viewMode === 'grid' ? 'Single View' : 'Grid View (3×3)';
+                updateUI();
+            });
+
             document.getElementById('prev-shape').addEventListener('click', () => {
                 browser.previousShape();
                 updateUI();
@@ -451,6 +463,28 @@
             document.getElementById('next-placement-page').addEventListener('click', () => {
                 browser.nextPlacementPage();
                 updateUI();
+            });
+
+            // Add canvas click handler for grid selection
+            document.getElementById('main-canvas').addEventListener('click', (e) => {
+                if (browser.viewMode === 'grid') {
+                    const rect = e.target.getBoundingClientRect();
+                    const x = e.clientX - rect.left;
+                    const y = e.clientY - rect.top;
+                    
+                    const cellWidth = e.target.width / 3;
+                    const cellHeight = e.target.height / 3;
+                    const col = Math.floor(x / cellWidth);
+                    const row = Math.floor(y / cellHeight);
+                    
+                    const pageStart = Math.floor(browser.currentShapeIndex / browser.pageSize) * browser.pageSize;
+                    const clickedIndex = pageStart + (row * 3 + col);
+                    
+                    if (clickedIndex < browser.allShapes.length) {
+                        browser.loadShape(clickedIndex);
+                        updateUI();
+                    }
+                }
             });
 
             // Initialize with default room class

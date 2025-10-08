@@ -21,6 +21,7 @@ class CombinatorialBrowser {
         this.currentStrategy = PlacementStrategy.YANG_FIRST;
         this.showMobs = false; // Start with mobs hidden
         this.pageSize = 9; // Default page size for grid navigation
+        this.viewMode = 'grid'; // 'single' or 'grid'
         
         // Per-shape placement state (cached by shape index)
         this.placementCache = {}; // { shapeIndex: { placements: [], index: 0 } }
@@ -321,12 +322,32 @@ class CombinatorialBrowser {
      * Render current state to canvas
      */
     render() {
-        // Delegate to renderer - only show mobs if visibility enabled
-        const mobsToRender = this.showMobs ? (this.currentPlacement || []) : [];
-        this.renderer.renderShapeWithMobs(
-            this.currentShape,
-            mobsToRender
-        );
+        if (this.viewMode === 'grid') {
+            // Grid view: show page of 9 shapes
+            const pageStart = Math.floor(this.currentShapeIndex / this.pageSize) * this.pageSize;
+            this.renderer.renderShapeGrid(
+                this.allShapes,
+                pageStart,
+                3, // 3x3 grid
+                this.currentShapeIndex
+            );
+        } else {
+            // Single view: show one shape with mobs
+            const mobsToRender = this.showMobs ? (this.currentPlacement || []) : [];
+            this.renderer.renderShapeWithMobs(
+                this.currentShape,
+                mobsToRender
+            );
+        }
+    }
+
+    /**
+     * Toggle between single and grid view modes
+     */
+    toggleViewMode() {
+        this.viewMode = (this.viewMode === 'single') ? 'grid' : 'single';
+        this.render();
+        this.updateUI();
     }
 
     /**
