@@ -63,21 +63,29 @@ class MobPlacementGenerator {
                 break;
 
             case PlacementStrategy.TURN_TAKING:
-                // Alternate square and triangle
+                // Alternate square and triangle, fallback to remaining type
                 const totalMobs = this.mobComposition.squares + this.mobComposition.triangles;
                 let squaresLeft = this.mobComposition.squares;
                 let trianglesLeft = this.mobComposition.triangles;
                 
                 for (let i = 0; i < totalMobs; i++) {
-                    if (i % 2 === 0 && squaresLeft > 0) {
+                    // Even turns prefer squares, odd turns prefer triangles
+                    const preferSquare = (i % 2 === 0);
+                    
+                    if (preferSquare && squaresLeft > 0) {
                         sequence.push(MobType.SQUARE);
                         squaresLeft--;
-                    } else if (trianglesLeft > 0) {
+                    } else if (!preferSquare && trianglesLeft > 0) {
                         sequence.push(MobType.TRIANGLE);
                         trianglesLeft--;
                     } else if (squaresLeft > 0) {
+                        // Fallback: place square if triangles exhausted
                         sequence.push(MobType.SQUARE);
                         squaresLeft--;
+                    } else if (trianglesLeft > 0) {
+                        // Fallback: place triangle if squares exhausted
+                        sequence.push(MobType.TRIANGLE);
+                        trianglesLeft--;
                     }
                 }
                 break;
