@@ -250,7 +250,7 @@
                 <h3>Shape Navigation</h3>
                 <div class="control-group">
                     <label>View Mode:</label>
-                    <button id="toggle-view-mode">Grid View (3×3)</button>
+                    <button id="toggle-view-mode">Single View</button>
                 </div>
                 
                 <div class="control-group">
@@ -489,6 +489,14 @@
 
             // Initialize with default room class
             await browser.initialize(RoomClass.YANG_8_YIN_4);
+            
+            // Sync button text with initial view mode
+            const viewModeBtn = document.getElementById('toggle-view-mode');
+            viewModeBtn.textContent = browser.viewMode === 'grid' ? 'Single View' : 'Grid View (3×3)';
+            
+            console.log('[Init] View mode:', browser.viewMode);
+            console.log('[Init] Shapes loaded:', browser.allShapes.length);
+            
             updateUI();
         });
 
