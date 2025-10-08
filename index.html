@@ -426,7 +426,7 @@
             });
 
             // Initialize with default room class
-            await browser.initialize(RoomClass.AREA_10);
+            await browser.initialize(RoomClass.YANG_8_YIN_4);
             updateUI();
         });
 
@@ -439,7 +439,7 @@
                 const option = document.createElement('option');
                 option.value = rcKey;
                 option.textContent = rc.label;
-                if (rcKey === 'area-10') option.selected = true;
+                if (rcKey === 'yang-8-yin-4') option.selected = true;
                 select.appendChild(option);
             });
         }
