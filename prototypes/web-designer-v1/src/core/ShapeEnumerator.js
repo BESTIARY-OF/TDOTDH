@@ -1,59 +1,52 @@
 /**
- * TDOTDH Shape Enumerator - Core Algorithm
+ * TDOTDH Shape Enumerator - Async Generator Pattern
  * 
- * Generates all unique contiguous shapes via backtracking.
+ * Yields shapes one at a time instead of collecting all in memory.
+ * Allows UI to remain responsive during enumeration.
  */
 
 class ShapeEnumerator {
     constructor() {
-        this.shapes = [];
         this.canonicalForms = new Set();
         this.transforms = new ShapeTransforms();
         this.analysis = new ShapeAnalysis();
+        this.shapeCount = 0;
     }
 
     /**
-     * Generate all contiguous shapes with given area
+     * Async generator: yields shapes one at a time
      */
-    enumerateShapes(targetArea, maxWidth = 20, maxHeight = 20) {
-        console.log(`[ShapeEnumerator] Starting enumeration for area ${targetArea}...`);
-        this.shapes = [];
+    async *enumerateShapes(targetArea, maxWidth = 20, maxHeight = 20) {
+        console.log(`[ShapeEnumerator] Starting async enumeration for area ${targetArea}...`);
         this.canonicalForms = new Set();
+        this.shapeCount = 0;
 
         const startCell = new GridCell(0, 0);
         const startShape = new RoomShape([startCell]);
 
-        console.log(`[ShapeEnumerator] Calling _buildShapes...`);
-        this._buildShapes(startShape, targetArea, maxWidth, maxHeight);
+        // Yield shapes as they're found
+        yield* this._buildShapesAsync(startShape, targetArea, maxWidth, maxHeight);
 
-        console.log(`[ShapeEnumerator] Generated ${this.shapes.length} unique shapes for area ${targetArea}`);
-        return this.shapes;
+        console.log(`[ShapeEnumerator] Enumeration complete: ${this.shapeCount} shapes generated`);
     }
 
     /**
-     * Recursive backtracking to build shapes
+     * Async recursive backtracking - yields shapes as found
      */
-    _buildShapes(currentShape, targetArea, maxWidth, maxHeight) {
-        // Limit for fast UI - area-10 has ~4500 total polyominoes
-        // Stopping at 100 for prototype responsiveness
-        if (this.shapes.length >= 100) {
-            if (this.shapes.length === 100) {
-                console.log('[ShapeEnumerator] Reached 100 shapes limit (for performance). Use smaller area or optimize algorithm.');
-            }
-            return;
-        }
-
+    async *_buildShapesAsync(currentShape, targetArea, maxWidth, maxHeight) {
         // Base case: reached target area
         if (currentShape.area() === targetArea) {
             const canonical = this.transforms.getCanonicalForm(currentShape);
             if (!this.canonicalForms.has(canonical)) {
                 this.canonicalForms.add(canonical);
-                this.shapes.push(currentShape.clone());
+                this.shapeCount++;
                 
-                // Progress logging every 100 shapes
-                if (this.shapes.length % 100 === 0) {
-                    console.log(`[ShapeEnumerator] Found ${this.shapes.length} shapes so far...`);
+                // Yield to UI every 10 shapes to keep responsive
+                if (this.shapeCount % 10 === 0) {
+                    await new Promise(resolve => setTimeout(resolve, 0));
                 }
+                
+                yield currentShape.clone();
             }
             return;
         }
@@ -72,7 +65,7 @@ class ShapeEnumerator {
             const newCells = [...currentShape._cellObjects, candidate];
             const newShape = new RoomShape(newCells);
             
-            this._buildShapes(newShape, targetArea, maxWidth, maxHeight);
+            yield* this._buildShapesAsync(newShape, targetArea, maxWidth, maxHeight);
         }
     }
 

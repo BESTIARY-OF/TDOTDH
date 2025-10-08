@@ -16,13 +16,12 @@ class MobPlacementGenerator {
     }
 
     /**
-     * Generate all valid mob placements for given strategy
+     * Async generator: yields placement configurations one at a time
      * 
      * @param {PlacementStrategy} strategy - Placement order strategy
-     * @returns {MobPlacement[][]} Array of complete placement configurations
      */
-    generatePlacements(strategy) {
-        this.placements = [];
+    async *generatePlacements(strategy) {
+        this.placementCount = 0;
 
         // Create placement sequence based on strategy
         const sequence = this._createPlacementSequence(strategy);
@@ -31,10 +30,9 @@ class MobPlacementGenerator {
         const currentPlacements = [];
         const availableCells = new Set(this.roomShape.cells);
         
-        this._placeMobsRecursively(sequence, 0, currentPlacements, availableCells);
+        yield* this._placeMobsAsync(sequence, 0, currentPlacements, availableCells);
 
-        console.log(`Generated ${this.placements.length} placement configurations for ${strategy}`);
-        return this.placements;
+        console.log(`Generated ${this.placementCount} placement configurations for ${strategy}`);
     }
 
     /**
@@ -92,14 +90,21 @@ class MobPlacementGenerator {
     }
 
     /**
-     * Recursively place mobs following sequence
+     * Async recursive placement - yields configurations as found
      */
-    _placeMobsRecursively(sequence, index, currentPlacements, availableCells) {
+    async *_placeMobsAsync(sequence, index, currentPlacements, availableCells) {
         // Base case: all mobs placed
         if (index >= sequence.length) {
             // Check if valid (area constraint satisfied)
             if (this._isValidPlacement(currentPlacements)) {
-                this.placements.push([...currentPlacements]);
+                this.placementCount++;
+                
+                // Yield to UI every 50 placements
+                if (this.placementCount % 50 === 0) {
+                    await new Promise(resolve => setTimeout(resolve, 0));
+                }
+                
+                yield [...currentPlacements];
             }
             return;
         }
@@ -119,7 +124,7 @@ class MobPlacementGenerator {
                 const newAvailable = new Set(availableCells);
                 newAvailable.delete(cellKey);
                 
-                this._placeMobsRecursively(sequence, index + 1, currentPlacements, newAvailable);
+                yield* this._placeMobsAsync(sequence, index + 1, currentPlacements, newAvailable);
                 
                 currentPlacements.pop();
 
@@ -136,7 +141,7 @@ class MobPlacementGenerator {
                         currentPlacements.push(placement);
                         
                         // Cell still available for another triangle
-                        this._placeMobsRecursively(sequence, index + 1, currentPlacements, availableCells);
+                        yield* this._placeMobsAsync(sequence, index + 1, currentPlacements, availableCells);
                         
                         currentPlacements.pop();
                     }
@@ -152,7 +157,7 @@ class MobPlacementGenerator {
                     const newAvailable = new Set(availableCells);
                     newAvailable.delete(cellKey);
                     
-                    this._placeMobsRecursively(sequence, index + 1, currentPlacements, newAvailable);
+                    yield* this._placeMobsAsync(sequence, index + 1, currentPlacements, newAvailable);
                     
                     currentPlacements.pop();
                 }
