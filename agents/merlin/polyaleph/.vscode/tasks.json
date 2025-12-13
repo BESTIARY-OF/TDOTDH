@@ -1,0 +1,13 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "polyaleph: report status",
+      "type": "shell",
+      "command": "node",
+      "args": ["../../scripts/subagent_vgm9_telemetry.js", "polyaleph"],
+      "problemMatcher": [],
+      "runOptions": { "runOn": "folderOpen" }
+    }
+  ]
+}

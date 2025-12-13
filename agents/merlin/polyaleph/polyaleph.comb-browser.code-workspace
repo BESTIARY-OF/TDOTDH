@@ -1,0 +1,9 @@
+{
+  "folders": [
+    { "path": "..\..\.." }
+  ],
+  "settings": {
+    "telemetry.subagentMode": "vgm9",
+    "files.exclude": {}
+  }
+}
