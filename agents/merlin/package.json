@@ -7,6 +7,7 @@
     "telemetry:subagent-vgm9": "node scripts/subagent_vgm9_telemetry.js polyaleph",
     "telemetry:subagent-cgm9": "node scripts/subagent_cgm9_telemetry.js polyaleph || echo 'not implemented'",
     "git:set-persona": "node scripts/set_git_persona.js",
-    "detect:polyaleph": "node scripts/detect_subagent_launch.js polyaleph 30"
+    "detect:polyaleph": "node scripts/detect_subagent_launch.js polyaleph 30",
+    "supervisor:start": "node scripts/async_supervisor.js"
   }
 }

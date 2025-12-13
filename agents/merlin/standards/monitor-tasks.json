@@ -1,0 +1,12 @@
+[
+  {
+    "id": "polyaleph-detect",
+    "name": "polyaleph",
+    "type": "detect",
+    "workspace": "polyaleph",
+    "intervalSec": 5,
+    "attempts": 0,
+    "maxAttempts": 12,
+    "status": "pending"
+  }
+]
