@@ -230,6 +230,13 @@ button { border: 0; font: inherit; cursor: pointer; }
 .family-detail strong { color: var(--ink); font-weight: 500; }
 .family-detail small { color: #a0aca7; }
 .snapshot-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; overflow-x: hidden; overflow-y: auto; min-height: 0; padding: 7px 0 2px; align-items: start; }
+.arrangement-variant-group { grid-column: 1 / -1; min-width: 0; padding: 7px 0 1px; border-top: 1px solid var(--line); }
+.arrangement-variant-heading { display: flex; align-items: flex-end; justify-content: space-between; gap: 8px; margin-bottom: 6px; color: #8b9994; font: 8px var(--mono); text-transform: uppercase; }
+.arrangement-variant-heading div { display: grid; gap: 2px; min-width: 0; }
+.arrangement-variant-heading strong { color: var(--ink); font-weight: 500; }
+.arrangement-variant-heading small { color: #a0aca7; font-size: 7px; }
+.arrangement-variant-heading > span { max-width: 48%; overflow: hidden; color: #9aa7a2; font-size: 7px; text-overflow: ellipsis; white-space: nowrap; }
+.arrangement-variant-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
 .seed-family-group { padding: 10px 0 2px; border-top: 1px solid var(--line); }
 .seed-family-heading { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; margin-bottom: 9px; }
 .seed-family-heading div { display: grid; gap: 3px; }

@@ -328,6 +328,24 @@ function orderedSnapshots(snapshots) {
   });
   return app.preferenceMode === 'only' && preferences.length ? sorted.filter(preferenceMatches) : sorted;
 }
+function arrangementPlacementMap(snapshot) {
+  const centroid = snapshot.placements?.find(placement => placement.id === activeCentroidId()), base = (centroid?.cells || snapshot.placements?.flatMap(placement => placement.cells) || [])[0] || { x: 0, y: 0 };
+  const map = new Map();
+  for (const placement of snapshot.placements || []) {
+    if (placement.id === activeCentroidId()) continue;
+    map.set(placement.id, placement.cells.map(cell => `${cell.x - base.x},${cell.y - base.y}`).sort().join(';'));
+  }
+  return map;
+}
+function arrangementVariantGroups(snapshots) {
+  const anchor = snapshots[0], anchorMap = anchor ? arrangementPlacementMap(anchor) : new Map(), groups = new Map();
+  for (const snapshot of snapshots) {
+    const currentMap = arrangementPlacementMap(snapshot), changedIds = activePieceIds().filter(id => id !== activeCentroidId() && currentMap.get(id) !== anchorMap.get(id)), difference = changedIds.length;
+    if (!groups.has(difference)) groups.set(difference, { difference, changedIds, entries: [] });
+    groups.get(difference).entries.push({ snapshot, changedIds });
+  }
+  return [...groups.values()].sort((a, b) => a.difference - b.difference);
+}
 function familySortMetric(snapshots) {
   const ordered = snapshots.length ? [snapshots[0]] : [];
   const metrics = ordered[0] ? snapshotMetrics(ordered[0]) : null;
@@ -751,12 +769,22 @@ function renderSnapshots() {
     detail.innerHTML = `<div class="family-detail-copy"><strong>Seed family ${familyId}</strong><span>${selectedBest.centroidNeighborCount ?? (selectedBest.centroidFamily === 'none' ? 0 : selectedBest.centroidFamily.split(' + ').length)} direct neighbors of #${String(activeCentroidId()).padStart(2, '0')}: ${selectedBest.centroidFamily}</span><small>${steeringSummary}${selectedSnapshots.length} of ${selectedRawSnapshots.length} shown · ${savedHintCount ? `${matchedHintCount}/${savedHintCount} saved directions match · ` : ''}${preferenceSummary()} · best ${selectedBest.perimeter} coast · σ ${selectedBest.radialVariance.toFixed(1)} · inlet risk ${selectedBest.inletRisk.toFixed(1)}</small></div><label class="family-weight-control" for="familyWeightInput">weight <input id="familyWeightInput" type="number" min="0.1" max="5" step="0.1" value="${setting.weight}"></label>`;
     const weightInput = detail.querySelector('#familyWeightInput'); weightInput.addEventListener('change', event => { const weight = Math.min(5, Math.max(.1, Number(event.target.value) || 1)); app.familySteering.set(familyId, { enabled: Boolean(setting.enabled), weight }); persistFamilySteering(); renderSnapshots(); });
   }
-  selectedSnapshots.forEach(snapshot => {
-    const index = app.snapshots.indexOf(snapshot), metrics = snapshotMetrics(snapshot), card = document.createElement('button'); card.type = 'button'; card.className = `snapshot-card ${app.arrangementPinned && snapshot.placements === app.placements ? 'active' : ''}`;
-    const preview = createArrangementPreview(metrics);
-    card.appendChild(preview); card.insertAdjacentHTML('beforeend', `<span class="snapshot-caption"><strong>#${String(index + 1).padStart(2, '0')} · ${metrics.perimeter} coast · ${metrics.enclosure}</strong><span>${metrics.width}×${metrics.height} · σ ${metrics.radialVariance.toFixed(1)} · inlet risk ${metrics.inletRisk.toFixed(1)}</span></span>`);
-    card.addEventListener('click', () => selectSnapshot(snapshot)); bindArrangementHoverCard(card, snapshot); root.appendChild(card);
-  });
+  const visibleSnapshots = new Set(selectedSnapshots), variantGroups = arrangementVariantGroups(selectedRawSnapshots);
+  for (const group of variantGroups) {
+    const visibleEntries = group.entries.filter(entry => visibleSnapshots.has(entry.snapshot));
+    if (!visibleEntries.length) continue;
+    const section = document.createElement('section'); section.className = 'arrangement-variant-group';
+    const changed = group.changedIds.length ? group.changedIds.map(id => `#${String(id).padStart(2, '0')}`).join(' · ') : 'reference arrangement';
+    section.innerHTML = `<div class="arrangement-variant-heading"><div><strong>Δ${group.difference} · ${group.entries.length} arrangement${group.entries.length === 1 ? '' : 's'}</strong><small>${group.difference ? `${group.difference} piece${group.difference === 1 ? '' : 's'} moved from the family reference` : 'family reference'}</small></div><span>${changed}</span></div>`;
+    const list = document.createElement('div'); list.className = 'arrangement-variant-list';
+    visibleEntries.forEach(({ snapshot }) => {
+      const index = app.snapshots.indexOf(snapshot), metrics = snapshotMetrics(snapshot), card = document.createElement('button'); card.type = 'button'; card.className = `snapshot-card ${app.arrangementPinned && snapshot.placements === app.placements ? 'active' : ''}`;
+      const preview = createArrangementPreview(metrics);
+      card.appendChild(preview); card.insertAdjacentHTML('beforeend', `<span class="snapshot-caption"><strong>#${String(index + 1).padStart(2, '0')} · ${metrics.perimeter} coast · ${metrics.enclosure}</strong><span>${metrics.width}×${metrics.height} · σ ${metrics.radialVariance.toFixed(1)} · inlet risk ${metrics.inletRisk.toFixed(1)}</span></span>`);
+      card.addEventListener('click', () => selectSnapshot(snapshot)); bindArrangementHoverCard(card, snapshot); list.appendChild(card);
+    });
+    section.appendChild(list); root.appendChild(section);
+  }
   if (selectedRawSnapshots.length > selectedSnapshots.length) {
     const more = document.createElement('button'); more.type = 'button'; more.className = 'snapshot-more-button'; more.textContent = `Show ${Math.min(24, selectedRawSnapshots.length - selectedSnapshots.length)} more · ${selectedRawSnapshots.length - selectedSnapshots.length} remain`; more.addEventListener('click', () => { app.arrangementDisplayLimit += 24; renderSnapshots(); }); root.appendChild(more);
   }
