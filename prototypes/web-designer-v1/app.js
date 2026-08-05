@@ -329,18 +329,20 @@ function orderedSnapshots(snapshots) {
   return app.preferenceMode === 'only' && preferences.length ? sorted.filter(preferenceMatches) : sorted;
 }
 function arrangementPlacementMap(snapshot) {
+  if (snapshot.variantMap) return snapshot.variantMap;
   const centroid = snapshot.placements?.find(placement => placement.id === activeCentroidId()), base = (centroid?.cells || snapshot.placements?.flatMap(placement => placement.cells) || [])[0] || { x: 0, y: 0 };
   const map = new Map();
   for (const placement of snapshot.placements || []) {
     if (placement.id === activeCentroidId()) continue;
     map.set(placement.id, placement.cells.map(cell => `${cell.x - base.x},${cell.y - base.y}`).sort().join(';'));
   }
+  snapshot.variantMap = map;
   return map;
 }
 function arrangementVariantGroups(snapshots) {
-  const anchor = snapshots[0], anchorMap = anchor ? arrangementPlacementMap(anchor) : new Map(), groups = new Map();
+  const anchor = snapshots[0], anchorMap = anchor ? arrangementPlacementMap(anchor) : new Map(), pieceIds = activePieceIds(), groups = new Map();
   for (const snapshot of snapshots) {
-    const currentMap = arrangementPlacementMap(snapshot), changedIds = activePieceIds().filter(id => id !== activeCentroidId() && currentMap.get(id) !== anchorMap.get(id)), difference = changedIds.length;
+    const currentMap = arrangementPlacementMap(snapshot), changedIds = pieceIds.filter(id => id !== activeCentroidId() && currentMap.get(id) !== anchorMap.get(id)), difference = changedIds.length;
     if (!groups.has(difference)) groups.set(difference, { difference, changedIds, entries: [] });
     groups.get(difference).entries.push({ snapshot, changedIds });
   }
@@ -774,7 +776,7 @@ function renderSnapshots() {
     const visibleEntries = group.entries.filter(entry => visibleSnapshots.has(entry.snapshot));
     if (!visibleEntries.length) continue;
     const section = document.createElement('section'); section.className = 'arrangement-variant-group';
-    const changed = group.changedIds.length ? group.changedIds.map(id => `#${String(id).padStart(2, '0')}`).join(' · ') : 'reference arrangement';
+    const changed = group.changedIds.length ? `e.g. moved ${group.changedIds.map(id => `#${String(id).padStart(2, '0')}`).join(' · ')}` : 'reference arrangement';
     section.innerHTML = `<div class="arrangement-variant-heading"><div><strong>Δ${group.difference} · ${group.entries.length} arrangement${group.entries.length === 1 ? '' : 's'}</strong><small>${group.difference ? `${group.difference} piece${group.difference === 1 ? '' : 's'} moved from the family reference` : 'family reference'}</small></div><span>${changed}</span></div>`;
     const list = document.createElement('div'); list.className = 'arrangement-variant-list';
     visibleEntries.forEach(({ snapshot }) => {
