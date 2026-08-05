@@ -45,18 +45,39 @@ function defaultPresetDefinition() {
 function activePieceIds() { return app.preset?.pieces?.map(piece => Number(piece.permutation)) || PIECE_IDS; }
 function activeCentroidId() { return Number(app.centroidId || app.preset?.centroidId || 3); }
 function presetRecord(definition, data = {}) { return { definition, snapshots: Array.isArray(data.snapshots) ? data.snapshots : [], progress: data.progress && typeof data.progress === 'object' ? data.progress : null, positionPreferences: data.positionPreferences && typeof data.positionPreferences === 'object' ? data.positionPreferences : {}, positionLocks: data.positionLocks && typeof data.positionLocks === 'object' ? data.positionLocks : {}, familySteering: data.familySteering && typeof data.familySteering === 'object' ? data.familySteering : {}, searchSettings: data.searchSettings && typeof data.searchSettings === 'object' ? data.searchSettings : {} }; }
-function readJsonStorage(storageKey, fallback) { try { const value = JSON.parse(localStorage.getItem(storageKey) || 'null'); return value ?? fallback; } catch (error) { return fallback; } }
+function readJsonStorage(storageKey, fallback) {
+  try {
+    const raw = localStorage.getItem(storageKey);
+    if (!raw) return fallback;
+    const value = JSON.parse(raw);
+    return value ?? fallback;
+  } catch (error) {
+    console.warn(`Stored data for ${storageKey} could not be read.`, error);
+    return fallback;
+  }
+}
 function initializePresetState() {
-  const stored = readJsonStorage(PRESET_STORAGE_KEY, null), legacySnapshots = readJsonStorage(SNAPSHOT_STORAGE_KEY, []), legacyProgress = readJsonStorage(SEARCH_PROGRESS_STORAGE_KEY, null), legacyPreferences = readJsonStorage(POSITION_PREFERENCE_STORAGE_KEY, {}), legacyLocks = readJsonStorage(POSITION_LOCK_STORAGE_KEY, {}), legacySteering = readJsonStorage(FAMILY_STEERING_STORAGE_KEY, {});
+  const stored = readJsonStorage(PRESET_STORAGE_KEY, null), storeHasSnapshots = Boolean(stored?.presets && Object.values(stored.presets).some(record => Array.isArray(record?.snapshots) && record.snapshots.length)), legacySnapshots = storeHasSnapshots ? [] : readJsonStorage(SNAPSHOT_STORAGE_KEY, []), legacyProgress = readJsonStorage(SEARCH_PROGRESS_STORAGE_KEY, null), legacyPreferences = readJsonStorage(POSITION_PREFERENCE_STORAGE_KEY, {}), legacyLocks = readJsonStorage(POSITION_LOCK_STORAGE_KEY, {}), legacySteering = readJsonStorage(FAMILY_STEERING_STORAGE_KEY, {});
   const store = stored && typeof stored === 'object' && stored.presets ? stored : { version: 1, activeId: 'SEDLEC-00Q_ISLAND-001', nextIndex: 2, presets: {} };
   if (!store.presets['SEDLEC-00Q_ISLAND-001']) store.presets['SEDLEC-00Q_ISLAND-001'] = presetRecord(defaultPresetDefinition(), { snapshots: Array.isArray(legacySnapshots) ? legacySnapshots : [], progress: legacyProgress, positionPreferences: legacyPreferences, positionLocks: legacyLocks, familySteering: legacySteering });
   const requestedId = localStorage.getItem(ACTIVE_PRESET_STORAGE_KEY) || store.activeId || 'SEDLEC-00Q_ISLAND-001';
   const activeId = store.presets[requestedId] ? requestedId : 'SEDLEC-00Q_ISLAND-001';
   store.activeId = activeId; store.nextIndex = Math.max(Number(store.nextIndex) || 2, ...Object.keys(store.presets).map(id => Number(id.match(/-(\d+)$/)?.[1]) + 1 || 2));
   app.presetStore = store; app.presetData = store.presets[activeId]; app.preset = app.presetData.definition; app.centroidId = Number(app.preset.centroidId || 3); app.selectedId = app.centroidId;
-  persistPresetStore();
 }
-function persistPresetStore() { if (!app.presetStore || !app.preset?.id) return; app.presetStore.activeId = app.preset.id; app.presetStore.presets[app.preset.id] = app.presetData; try { localStorage.setItem(PRESET_STORAGE_KEY, JSON.stringify(app.presetStore)); localStorage.setItem(ACTIVE_PRESET_STORAGE_KEY, app.preset.id); } catch (error) { console.warn('The preset bank could not be saved.', error); } }
+function persistPresetStore() {
+  if (!app.presetStore || !app.preset?.id) return false;
+  app.presetStore.activeId = app.preset.id;
+  app.presetStore.presets[app.preset.id] = app.presetData;
+  try {
+    localStorage.setItem(PRESET_STORAGE_KEY, JSON.stringify(app.presetStore));
+    localStorage.setItem(ACTIVE_PRESET_STORAGE_KEY, app.preset.id);
+    return true;
+  } catch (error) {
+    console.warn('The preset bank could not be saved.', error);
+    return false;
+  }
+}
 function restoreSearchSettings() {
   const saved = app.presetData?.searchSettings || readJsonStorage('tdotdh-bestiary-search-settings-v1', {});
   if (['best', 'coast', 'density', 'central', 'enclosure', 'arrangements'].includes(saved.familySort)) app.familySort = saved.familySort;
@@ -589,8 +610,12 @@ function persistSnapshots() {
     // objects here and again inside the active preset needlessly doubles the
     // localStorage footprint once the overnight bank reaches hundreds.
     const value = app.snapshots.map(snapshot => ({ signature: snapshot.signature || snapshotSignature(snapshot.placements), nodes: snapshot.nodes || 0 }));
-    app.presetData.snapshots = value; persistPresetStore();
-    localStorage.setItem(SNAPSHOT_STORAGE_KEY, JSON.stringify(value));
+    app.presetData.snapshots = value;
+    // The preset bank is now the canonical snapshot store. Older builds also
+    // wrote this same index to SNAPSHOT_STORAGE_KEY, doubling the storage and
+    // parse cost on every reload. Remove that redundant copy only after the
+    // canonical write succeeds.
+    if (persistPresetStore()) localStorage.removeItem(SNAPSHOT_STORAGE_KEY);
   } catch (error) {
     console.warn('The bestiary could not be saved locally.', error);
   }
