@@ -630,6 +630,8 @@ function restoreSnapshots() {
   try {
     const storedValue = app.presetData ? app.presetData.snapshots : JSON.parse(localStorage.getItem(SNAPSHOT_STORAGE_KEY) || '[]');
     const hasStoredBank = Array.isArray(storedValue) && storedValue.length > 0;
+    const needsCompaction = hasStoredBank && storedValue.some(snapshot => !snapshot || typeof snapshot.signature !== 'string' || Array.isArray(snapshot.placements));
+    const hasLegacyCopy = Boolean(localStorage.getItem(SNAPSHOT_STORAGE_KEY));
     // The catalog/orientation correction invalidates earlier banks, so only
     // the current versioned bank is trusted from this point onward.
     const stored = hasStoredBank ? storedValue : [];
@@ -640,7 +642,7 @@ function restoreSnapshots() {
       if (placements.length !== activePieceIds().length || area !== activePieceIds().length * AREA) return null;
       return { placements, signature: snapshot.signature || snapshotSignature(placements), metrics: null, familyInfo: null, nodes: Number(snapshot.nodes) || 0 };
     }).filter(Boolean);
-    if (hasStoredBank || app.snapshots.length) persistSnapshots();
+    if (needsCompaction || hasLegacyCopy) persistSnapshots();
   } catch (error) {
     app.snapshots = [];
     console.warn('The saved bestiary could not be loaded.', error);
