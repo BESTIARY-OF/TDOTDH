@@ -8,7 +8,9 @@
     "test": "npm run test:browser",
     "test:browser": "node test-browser.js",
     "test:interop": "playwright test interop-audit.spec.js",
-    "test:family-steering": "node test-family-steering.js"
+    "test:family-steering": "node test-family-steering.js",
+    "test:large-bank": "node test-large-bank.js",
+    "test:bank": "playwright test bank-safety.spec.js"
   },
   "keywords": [],
   "author": "",

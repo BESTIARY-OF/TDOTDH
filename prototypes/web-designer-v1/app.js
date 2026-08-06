@@ -31,7 +31,7 @@ const ACTIVE_PRESET_STORAGE_KEY = 'tdotdh-bestiary-active-preset-v1';
 const PRESET_ID_PREFIX = 'SEDLEC-00Q_ISLAND-';
 const PRESET_NAME = 'The Opinionated Set';
 const PRESET_TRANSFORMS = ['fixed', 'rotate-90', 'rotate-180', 'rotate-270', 'flip-x', 'flip-y', 'flip-xy'];
-const app = { pieces: [], selectedId: 3, centroidId: 3, preset: null, presetData: null, presetStore: null, placements: null, snapshots: [], selectedFamily: null, arrangementPinned: false, arrangementDisplayLimit: 24, lastFamilySelections: new Map(), familySteering: new Map(), familySteeringPass: 0, positionPreferences: new Map(), positionLocks: new Map(), preferenceEnabled: false, preferenceMode: 'rank', familySort: 'best', arrangementSort: 'best', neighborBandFilter: null, searchHints: false, searchStrategy: 'balanced', neighborTarget: null, coastBias: 1, gravityBias: 1, inletBias: 1, sidebarMode: 'pieces', topView: 'solver', nodes: 0, totalNodes: 0, completedPasses: 0, lastPersistedNodes: 0, progressEstimate: 'banked lower bound', solving: false, continuous: false, pass: 0, catalogCount: 100, searchWorker: null, searchTimer: null };
+const app = { pieces: [], selectedId: 3, centroidId: 3, preset: null, presetData: null, presetStore: null, placements: null, snapshots: [], snapshotSignatures: new Set(), recentSnapshotSignatures: [], persistedSnapshotSignatures: new Set(), selectedFamily: null, arrangementPinned: false, arrangementDisplayLimit: 24, lastFamilySelections: new Map(), familySteering: new Map(), familySteeringPass: 0, positionPreferences: new Map(), positionLocks: new Map(), preferenceEnabled: false, preferenceMode: 'rank', familySort: 'best', arrangementSort: 'best', neighborBandFilter: null, searchHints: false, searchStrategy: 'balanced', neighborTarget: null, coastBias: 1, gravityBias: 1, inletBias: 1, sidebarMode: 'pieces', topView: 'solver', nodes: 0, totalNodes: 0, completedPasses: 0, lastPersistedNodes: 0, progressEstimate: 'banked lower bound', solving: false, continuous: false, pass: 0, catalogCount: 100, searchWorker: null, searchTimer: null, snapshotIndexCursor: 0, snapshotIndexTimer: null };
 const SNAPSHOT_STORAGE_KEY = 'tdotdh-bestiary-snapshots-v5';
 const COLOR_STORAGE_KEY = 'tdotdh-bestiary-piece-colors-v1';
 const POSITION_PREFERENCE_STORAGE_KEY = 'tdotdh-bestiary-position-preferences-v1';
@@ -41,6 +41,10 @@ const SEARCH_PROGRESS_STORAGE_KEY = 'tdotdh-bestiary-search-progress-v1';
 const PORTABLE_EXPORT_SCHEMA = 'tdotdh-portable-export/v1';
 const CATALOG_RELEASE = 'web-designer-v1-source-shapes-v1';
 const URL_STATE_VERSION = '1';
+const WORKER_SIGNATURE_LIMIT = 256;
+const WORKER_SIGNATURE_BYTE_LIMIT = 120000;
+const SNAPSHOT_INDEX_VERSION = 2;
+const SNAPSHOT_INDEX_BATCH = 32;
 
 function defaultPresetDefinition() {
   return { id: 'SEDLEC-00Q_ISLAND-001', name: PRESET_NAME, catalog: 'TDOTDH-100', centroidId: 3, maxModifiedPieces: 3, pieces: PIECE_IDS.map(id => ({ permutation: id, transform: LOCKS[id] || 'fixed' })) };
@@ -100,14 +104,16 @@ function restoreUrlState() {
   if (state.arrangement) {
     const snapshot = app.snapshots.find(item => item.signature === state.arrangement);
     if (snapshot) {
+      const metrics = snapshotMetrics(snapshot);
       app.placements = snapshot.placements;
-      app.selectedFamily = snapshotMetrics(snapshot).centroidFamilyId;
+      app.selectedFamily = metrics?.centroidFamilyId || snapshotFamilyId(snapshot);
       app.arrangementPinned = true;
       app.lastFamilySelections.set(app.selectedFamily, snapshot.signature);
     }
   } else if (state.family) {
-    const snapshot = app.snapshots.find(item => snapshotFamilyId(item) === state.family);
+    const snapshot = app.snapshots.find(item => item.familyInfo?.id === state.family || item.summary?.centroidFamilyId === state.family);
     if (snapshot) {
+      hydrateSnapshot(snapshot);
       app.placements = snapshot.placements;
       app.selectedFamily = state.family;
       app.arrangementPinned = false;
@@ -170,9 +176,9 @@ function importPortableExport(manifest) {
   app.presetStore.presets[definition.id] = record; app.presetStore.activeId = definition.id; app.presetStore.nextIndex = Math.max(Number(app.presetStore.nextIndex) || 2, Number(definition.id.match(/-(\d+)$/)?.[1] || 0) + 1);
   app.preset = definition; app.presetData = record; app.centroidId = definition.centroidId; app.selectedId = definition.centroidId;
   if (dynamic.colors && typeof dynamic.colors === 'object') try { localStorage.setItem(COLOR_STORAGE_KEY, JSON.stringify(dynamic.colors)); } catch (error) { console.warn('Imported colors could not be saved.', error); }
-  app.pieces = createPieces(); app.snapshots = []; app.placements = null; app.selectedFamily = null; app.arrangementPinned = false; app.positionPreferences = new Map(); app.positionLocks = new Map(); app.familySteering = new Map();
+  if (app.snapshotIndexTimer) clearTimeout(app.snapshotIndexTimer); app.snapshotIndexTimer = null; app.snapshotIndexCursor = 0; app.pieces = createPieces(); app.snapshots = []; app.snapshotSignatures = new Set(); app.recentSnapshotSignatures = []; app.persistedSnapshotSignatures = new Set(); app.placements = null; app.selectedFamily = null; app.arrangementPinned = false; app.positionPreferences = new Map(); app.positionLocks = new Map(); app.familySteering = new Map();
   app.familySort = 'best'; app.arrangementSort = 'best'; app.neighborBandFilter = null; app.preferenceEnabled = false; app.preferenceMode = 'rank'; app.searchHints = false; app.searchStrategy = 'balanced'; app.neighborTarget = null; app.coastBias = 1; app.gravityBias = 1; app.inletBias = 1;
-  restoreSearchSettings(); restorePositionPreferences(); restorePositionLocks(); restoreFamilySteering(); restoreSnapshots(); restoreSearchProgress(); app.placements = app.snapshots[0]?.placements || null; persistPresetStore(); persistPieceColors();
+  restoreSearchSettings(); restorePositionPreferences(); restorePositionLocks(); restoreFamilySteering(); restoreSnapshots(); restoreSearchProgress(); if (app.snapshots[0]) { hydrateSnapshot(app.snapshots[0]); app.placements = app.snapshots[0].placements; } persistPresetStore(); persistPieceColors();
   renderPresetIdentity(); renderPieceList(); renderBoard(); renderInspector(); renderSnapshots(); renderSidebarMode(); if (app.placements) updateArrangementSummary(app.snapshots[0].metrics); toast(`${definition.id} imported${manifest.dynamic ? ' with saved bank' : ' as preset only'}`); return true;
 }
 function downloadPortableExport(includeDynamic) {
@@ -208,7 +214,7 @@ function forkPreset(patch) {
   stopContinuousSearch('Search paused before preset fork');
   persistPresetStore();
   const id = nextPresetId(); next.id = id;
-  app.preset = next; app.presetData = presetRecord(next, { searchSettings: app.presetData?.searchSettings }); app.presetStore.presets[id] = app.presetData; app.centroidId = Number(next.centroidId); app.selectedId = app.centroidId; app.pieces = createPieces(); app.snapshots = []; app.placements = null; app.totalNodes = 0; app.nodes = 0; app.completedPasses = 0; app.progressEstimate = 'new preset'; app.lastPersistedNodes = 0; app.selectedFamily = null; app.arrangementPinned = false; app.positionPreferences = new Map(); app.positionLocks = new Map(); app.familySteering = new Map(); app.sidebarMode = 'pieces'; persistPresetStore(); renderPresetIdentity(); renderPieceList(); renderBoard(); renderInspector(); renderSnapshots(); renderSidebarMode(); toast(`${next.name} forked as ${id}`); return true;
+  app.preset = next; app.presetData = presetRecord(next, { searchSettings: app.presetData?.searchSettings }); app.presetStore.presets[id] = app.presetData; app.centroidId = Number(next.centroidId); app.selectedId = app.centroidId; if (app.snapshotIndexTimer) clearTimeout(app.snapshotIndexTimer); app.snapshotIndexTimer = null; app.snapshotIndexCursor = 0; app.pieces = createPieces(); app.snapshots = []; app.snapshotSignatures = new Set(); app.recentSnapshotSignatures = []; app.persistedSnapshotSignatures = new Set(); app.placements = null; app.totalNodes = 0; app.nodes = 0; app.completedPasses = 0; app.progressEstimate = 'new preset'; app.lastPersistedNodes = 0; app.selectedFamily = null; app.arrangementPinned = false; app.positionPreferences = new Map(); app.positionLocks = new Map(); app.familySteering = new Map(); app.sidebarMode = 'pieces'; persistPresetStore(); renderPresetIdentity(); renderPieceList(); renderBoard(); renderInspector(); renderSnapshots(); renderSidebarMode(); toast(`${next.name} forked as ${id}`); return true;
 }
 function renderPresetIdentity() { document.querySelectorAll('#presetName').forEach(node => { node.textContent = app.preset?.name || PRESET_NAME; }); const count = document.querySelector('#presetPieceCount'); if (count) count.textContent = activePieceIds().length; const centroidLabel = document.querySelector('#centroidLabel'); if (centroidLabel) centroidLabel.textContent = `#${String(activeCentroidId()).padStart(2, '0')}`; const subtitle = document.querySelector('#stageSubtitle'); if (subtitle && !app.placements) subtitle.textContent = `No rectangle is prescribed. Find a dense connected packing with zero internal holes and #${String(activeCentroidId()).padStart(2, '0')} away from every coast.`; }
 // One-time recovery seed for the arrangements captured before persistence was
@@ -396,7 +402,9 @@ function configuredPreference() {
 function activePreferences() { return app.preferenceEnabled ? configuredPreferences() : []; }
 function preferenceMatchCount(snapshot, preferences = activePreferences()) {
   if (!preferences.length) return 0;
-  const metrics = snapshot.metrics || fieldMetrics(snapshot.placements);
+  const directions = snapshot.directions || snapshot.metrics?.directions;
+  if (directions) return preferences.reduce((count, preference) => count + ((directions[preference.pieceId] || []).includes(preference.direction) ? 1 : 0), 0);
+  const metrics = snapshotMetrics(snapshot);
   return preferences.reduce((count, preference) => count + (pieceDirections(metrics, preference.pieceId).includes(preference.direction) ? 1 : 0), 0);
 }
 function savedPreferenceMatchCount(snapshot) { return preferenceMatchCount(snapshot, configuredPreferences()); }
@@ -405,7 +413,8 @@ function preferenceMatches(snapshot) {
   return !preferences.length || preferenceMatchCount(snapshot) === preferences.length;
 }
 function arrangementSortMetric(snapshot) {
-  const metrics = snapshot.metrics || fieldMetrics(snapshot.placements), hintMatches = savedPreferenceMatchCount(snapshot);
+  const metrics = snapshotSummary(snapshot), hintMatches = savedPreferenceMatchCount(snapshot);
+  if (!metrics) return { primary: Infinity, secondary: Infinity };
   if (app.arrangementSort === 'hints') return { primary: -hintMatches, secondary: metrics.score };
   if (app.arrangementSort === 'coast') return { primary: metrics.perimeter, secondary: metrics.score };
   if (app.arrangementSort === 'density') return { primary: -metrics.density, secondary: metrics.score };
@@ -430,6 +439,7 @@ function orderedSnapshots(snapshots) {
   return app.preferenceMode === 'only' && preferences.length ? sorted.filter(preferenceMatches) : sorted;
 }
 function arrangementPlacementMap(snapshot) {
+  hydrateSnapshot(snapshot);
   if (snapshot.variantMap) return snapshot.variantMap;
   const centroid = snapshot.placements?.find(placement => placement.id === activeCentroidId()), base = (centroid?.cells || snapshot.placements?.flatMap(placement => placement.cells) || [])[0] || { x: 0, y: 0 };
   const map = new Map();
@@ -451,7 +461,7 @@ function arrangementVariantGroups(snapshots) {
 }
 function familySortMetric(snapshots) {
   const ordered = snapshots.length ? [snapshots[0]] : [];
-  const metrics = ordered[0] ? snapshotMetrics(ordered[0]) : null;
+  const metrics = ordered[0] ? snapshotSummary(ordered[0]) : null;
   if (!metrics) return { primary: Infinity, secondary: Infinity };
   let primary, secondary;
   if (app.familySort === 'coast') { primary = metrics.perimeter; secondary = metrics.score; }
@@ -543,7 +553,7 @@ function persistFamilySteering() {
 function restoreSearchProgress() {
   const bankedNodes = app.snapshots.reduce((sum, snapshot) => sum + (Number(snapshot.nodes) || 0), 0);
   try {
-    const saved = app.presetData ? app.presetData.progress : JSON.parse(localStorage.getItem(SEARCH_PROGRESS_STORAGE_KEY) || 'null');
+    const sidecar = readJsonStorage(SEARCH_PROGRESS_STORAGE_KEY, null), saved = sidecar?.presetId === app.preset?.id ? sidecar : app.presetData?.progress;
     if (saved && typeof saved === 'object') {
       app.totalNodes = Math.max(bankedNodes, Number(saved.totalNodes) || 0);
       app.completedPasses = Math.max(0, Number(saved.completedPasses) || 0);
@@ -563,7 +573,15 @@ function restoreSearchProgress() {
   app.lastPersistedNodes = app.totalNodes;
 }
 function persistSearchProgress(exact = false) {
-  try { const value = { totalNodes: app.totalNodes, completedPasses: app.completedPasses, exact, updatedAt: Date.now() }; app.presetData.progress = value; persistPresetStore(); localStorage.setItem(SEARCH_PROGRESS_STORAGE_KEY, JSON.stringify(value)); app.lastPersistedNodes = app.totalNodes; } catch (error) { console.warn('The search progress could not be saved.', error); }
+  try {
+    const value = { totalNodes: app.totalNodes, completedPasses: app.completedPasses, exact, updatedAt: Date.now() };
+    app.presetData.progress = value;
+    // Progress changes frequently during a pass. Keep them in a small
+    // preset-scoped sidecar so a 2,800-entry snapshot bank is not serialized
+    // for every 5,000 nodes.
+    localStorage.setItem(SEARCH_PROGRESS_STORAGE_KEY, JSON.stringify({ presetId: app.preset?.id, ...value }));
+    app.lastPersistedNodes = app.totalNodes;
+  } catch (error) { console.warn('The search progress could not be saved.', error); }
 }
 function defaultPieceColor(id) { return COLORS[activePieceIds().indexOf(id)] || '#9aafcc'; }
 function createPieces() {
@@ -700,25 +718,119 @@ function snapshotSignature(placements) {
   const minX = Math.min(...cells.map(c => c.x)), minY = Math.min(...cells.map(c => c.y));
   return [...placements].sort((a, b) => a.id - b.id).map(p => `${p.id}:${p.cells.map(c => `${c.x - minX},${c.y - minY}`).sort().join(';')}`).join('|');
 }
+function rebuildSnapshotSignatureIndex() {
+  app.snapshotSignatures = new Set(app.snapshots.map(snapshot => snapshot.signature || snapshotSignature(snapshot.placements)));
+  app.recentSnapshotSignatures = [...app.snapshotSignatures].slice(-WORKER_SIGNATURE_LIMIT);
+  app.persistedSnapshotSignatures = new Set((app.presetData?.snapshots || []).map(snapshot => snapshot.signature).filter(Boolean));
+}
+function registerSnapshotSignature(signature) {
+  app.snapshotSignatures.add(signature);
+  app.recentSnapshotSignatures.push(signature);
+  if (app.recentSnapshotSignatures.length > WORKER_SIGNATURE_LIMIT) app.recentSnapshotSignatures.splice(0, app.recentSnapshotSignatures.length - WORKER_SIGNATURE_LIMIT);
+}
+function workerKnownSignatures() {
+  // The worker's novelty list is advisory. The complete main-thread index is
+  // the canonical duplicate gate, so this payload stays bounded as the bank grows.
+  const recent = app.recentSnapshotSignatures.slice(-WORKER_SIGNATURE_LIMIT), bounded = [];
+  let bytes = 2;
+  for (let index = recent.length - 1; index >= 0; index--) {
+    const signature = recent[index], nextBytes = JSON.stringify(signature).length + (bounded.length ? 1 : 0);
+    if (bounded.length && bytes + nextBytes > WORKER_SIGNATURE_BYTE_LIMIT) break;
+    bounded.push(signature); bytes += nextBytes;
+  }
+  return bounded.reverse();
+}
+function seedPreviewData(metrics) {
+  const centroidId = activeCentroidId(), familyIds = new Set([centroidId]);
+  metrics.cells.filter(cell => metrics.map.get(key(cell.x, cell.y)) === centroidId).forEach(cell => adjacent(cell).forEach(next => {
+    const id = metrics.map.get(key(next.x, next.y));
+    if (id && id !== centroidId) familyIds.add(id);
+  }));
+  const visibleCells = metrics.cells.filter(cell => familyIds.has(metrics.map.get(key(cell.x, cell.y))));
+  if (!visibleCells.length) return null;
+  const minX = Math.min(...visibleCells.map(cell => cell.x)), maxX = Math.max(...visibleCells.map(cell => cell.x));
+  const minY = Math.min(...visibleCells.map(cell => cell.y)), maxY = Math.max(...visibleCells.map(cell => cell.y));
+  return { width: maxX - minX + 1, height: maxY - minY + 1, cells: visibleCells.map(cell => ({ id: metrics.map.get(key(cell.x, cell.y)), x: cell.x - minX, y: cell.y - minY })) };
+}
+function snapshotSummaryFromMetrics(metrics) {
+  if (!metrics) return null;
+  const directions = {};
+  activePieceIds().filter(id => id !== activeCentroidId()).forEach(id => { directions[id] = pieceDirections(metrics, id); });
+  return { version: SNAPSHOT_INDEX_VERSION, familyInfo: { family: metrics.centroidFamily, seed: metrics.centroidSeed, id: metrics.centroidFamilyId, neighborCount: metrics.centroidNeighborCount }, width: metrics.width, height: metrics.height, area: metrics.area, perimeter: metrics.perimeter, density: metrics.density, enclosure: metrics.enclosure, centroidCoast: metrics.centroidCoast, centroidEdgeCoast: metrics.centroidEdgeCoast, centroidCornerCoast: metrics.centroidCornerCoast, centroidFamily: metrics.centroidFamily, centroidFamilyId: metrics.centroidFamilyId, centroidSeed: metrics.centroidSeed, centroidNeighborCount: metrics.centroidNeighborCount, centerSquareDistance: metrics.centerSquareDistance, centroidSquareOffset: metrics.centroidSquareOffset, centerOffset: metrics.centerOffset, radialVariance: metrics.radialVariance, gravityVariance: metrics.gravityVariance, gravityOffset: metrics.gravityOffset, gravityTension: metrics.gravityTension, coastMean: metrics.coastMean, score: metrics.score, inletCells: metrics.inletCells, inletEdges: metrics.inletEdges, peninsulaDepth: metrics.peninsulaDepth, nestedPeninsulaDepth: metrics.nestedPeninsulaDepth, terminalChains: metrics.terminalChains, inletRisk: metrics.inletRisk, directions, seedPreview: seedPreviewData(metrics) };
+}
+function hydrateSnapshot(snapshot) {
+  if (snapshot.placements) return true;
+  if (typeof snapshot.signature !== 'string') return false;
+  try {
+    const placements = decodeRecoveredSnapshot(snapshot.signature), area = placements.reduce((sum, placement) => sum + (placement.cells?.length || 0), 0);
+    if (placements.length !== activePieceIds().length || area !== activePieceIds().length * AREA) return false;
+    snapshot.placements = placements;
+    return true;
+  } catch (error) { snapshot.invalid = true; return false; }
+}
 function snapshotMetrics(snapshot) {
-  if (!snapshot.metrics) snapshot.metrics = fieldMetrics(snapshot.placements);
+  if (!snapshot.metrics) {
+    if (!hydrateSnapshot(snapshot)) return null;
+    snapshot.metrics = fieldMetrics(snapshot.placements);
+    if (snapshot.metrics && !snapshot.summary) snapshot.summary = snapshotSummaryFromMetrics(snapshot.metrics);
+    if (snapshot.metrics) snapshot.familyInfo = snapshot.summary?.familyInfo || centroidSeedInfo(snapshot.placements);
+  }
   return snapshot.metrics;
 }
+function snapshotSummary(snapshot) {
+  if (snapshot.summary) return snapshot.summary;
+  if (snapshot.metrics) return snapshot.summary = snapshotSummaryFromMetrics(snapshot.metrics);
+  const metrics = snapshotMetrics(snapshot);
+  return metrics ? snapshot.summary : null;
+}
 function snapshotFamilyInfo(snapshot) {
-  if (!snapshot.familyInfo) snapshot.familyInfo = centroidSeedInfo(snapshot.placements);
-  return snapshot.familyInfo;
+  if (snapshot.familyInfo) return snapshot.familyInfo;
+  const summary = snapshotSummary(snapshot);
+  return snapshot.familyInfo = summary?.familyInfo || null;
 }
-function snapshotFamilyId(snapshot) {
-  const info = snapshotFamilyInfo(snapshot);
-  return info.id || seedFamilyId(info.seed);
+function snapshotFamilyId(snapshot) { return snapshot.familyInfo?.id || snapshot.summary?.centroidFamilyId || snapshotFamilyInfo(snapshot)?.id || null; }
+function indexSnapshotBatch(limit = SNAPSHOT_INDEX_BATCH) {
+  let scanned = 0, changed = false; const indexed = [];
+  while (app.snapshotIndexCursor < app.snapshots.length && scanned < limit) {
+    const snapshot = app.snapshots[app.snapshotIndexCursor++]; scanned += 1;
+    if (snapshot.summary) continue;
+    const metrics = snapshotMetrics(snapshot);
+    if (!metrics) continue;
+    snapshot.summary = snapshotSummaryFromMetrics(metrics); snapshot.familyInfo = snapshot.summary.familyInfo; snapshot.directions = snapshot.summary.directions; snapshot.metrics = null; indexed.push(snapshot);
+    if (snapshot.placements !== app.placements) snapshot.placements = null;
+    changed = true;
+  }
+  if (changed) {
+    for (const snapshot of indexed) {
+      const stored = app.presetData.snapshots?.find(entry => entry.signature === snapshot.signature);
+      if (stored && !stored.summary) stored.summary = snapshot.summary;
+    }
+    app.presetData.snapshotIndexVersion = SNAPSHOT_INDEX_VERSION;
+    persistPresetStore();
+  }
+  return app.snapshotIndexCursor < app.snapshots.length;
 }
-function persistSnapshots() {
+function scheduleSnapshotIndexing() {
+  if (app.snapshotIndexTimer || app.snapshotIndexCursor >= app.snapshots.length) return;
+  app.snapshotIndexTimer = setTimeout(() => { app.snapshotIndexTimer = null; const pending = indexSnapshotBatch(); renderSnapshots(); if (pending) scheduleSnapshotIndexing(); }, 0);
+}
+function persistSnapshots(snapshotEntry = null) {
   try {
-    // Store one normalized signature per arrangement. Keeping the full cell
-    // objects here and again inside the active preset needlessly doubles the
-    // localStorage footprint once the overnight bank reaches hundreds.
-    const value = app.snapshots.map(snapshot => ({ signature: snapshot.signature || snapshotSignature(snapshot.placements), nodes: snapshot.nodes || 0 }));
-    app.presetData.snapshots = value;
+    // Keep the compact bank append-oriented. Rebuilding a second mapped copy
+    // of every arrangement on each capture made the main thread grow with the
+    // whole bank instead of the one new result.
+    if (!Array.isArray(app.presetData.snapshots)) app.presetData.snapshots = [];
+    if (snapshotEntry) {
+      const entry = { signature: snapshotEntry.signature, nodes: Number(snapshotEntry.nodes) || 0, summary: snapshotEntry.summary || null };
+      if (!app.persistedSnapshotSignatures.has(entry.signature)) {
+        app.presetData.snapshots.push(entry);
+        app.persistedSnapshotSignatures.add(entry.signature);
+      }
+    } else {
+      app.presetData.snapshots = app.snapshots.map(snapshot => ({ signature: snapshot.signature || snapshotSignature(snapshot.placements), nodes: Number(snapshot.nodes) || 0, summary: snapshotSummary(snapshot) }));
+      app.persistedSnapshotSignatures = new Set(app.presetData.snapshots.map(snapshot => snapshot.signature));
+    }
+    app.presetData.snapshotIndexVersion = SNAPSHOT_INDEX_VERSION;
     // The preset bank is now the canonical snapshot store. Older builds also
     // wrote this same index to SNAPSHOT_STORAGE_KEY, doubling the storage and
     // parse cost on every reload. Remove that redundant copy only after the
@@ -738,21 +850,28 @@ function restoreSnapshots() {
   try {
     const storedValue = app.presetData ? app.presetData.snapshots : JSON.parse(localStorage.getItem(SNAPSHOT_STORAGE_KEY) || '[]');
     const hasStoredBank = Array.isArray(storedValue) && storedValue.length > 0;
-    const needsCompaction = hasStoredBank && storedValue.some(snapshot => !snapshot || typeof snapshot.signature !== 'string' || Array.isArray(snapshot.placements));
+    const needsCompaction = hasStoredBank && storedValue.some(snapshot => !snapshot || typeof snapshot.signature !== 'string' || Array.isArray(snapshot.placements) || snapshot.summary?.version !== SNAPSHOT_INDEX_VERSION);
     const hasLegacyCopy = Boolean(localStorage.getItem(SNAPSHOT_STORAGE_KEY));
     // The catalog/orientation correction invalidates earlier banks, so only
     // the current versioned bank is trusted from this point onward.
     const stored = hasStoredBank ? storedValue : [];
     app.snapshots = stored.map(snapshot => {
-      const placements = Array.isArray(snapshot.placements) ? snapshot.placements : typeof snapshot.signature === 'string' ? decodeRecoveredSnapshot(snapshot.signature) : null;
-      if (!placements) return null;
-      const area = placements.reduce((sum, placement) => sum + (placement.cells?.length || 0), 0);
-      if (placements.length !== activePieceIds().length || area !== activePieceIds().length * AREA) return null;
-      return { placements, signature: snapshot.signature || snapshotSignature(placements), metrics: null, familyInfo: null, nodes: Number(snapshot.nodes) || 0 };
+      if (!snapshot || typeof snapshot.signature !== 'string') return null;
+      const summary = snapshot.summary?.version === SNAPSHOT_INDEX_VERSION ? snapshot.summary : null;
+      return { placements: null, signature: snapshot.signature, metrics: null, summary, familyInfo: summary?.familyInfo || null, directions: summary?.directions || null, nodes: Number(snapshot.nodes) || 0 };
     }).filter(Boolean);
-    if (needsCompaction || hasLegacyCopy) persistSnapshots();
+    app.snapshotIndexCursor = app.snapshots.findIndex(snapshot => !snapshot.summary);
+    if (app.snapshotIndexCursor < 0) app.snapshotIndexCursor = app.snapshots.length;
+    indexSnapshotBatch();
+    scheduleSnapshotIndexing();
+    rebuildSnapshotSignatureIndex();
+    if ((needsCompaction || hasLegacyCopy) && app.snapshotIndexCursor >= app.snapshots.length) persistSnapshots();
   } catch (error) {
     app.snapshots = [];
+    app.snapshotSignatures = new Set();
+    app.recentSnapshotSignatures = [];
+    app.persistedSnapshotSignatures = new Set();
+    rebuildSnapshotSignatureIndex();
     console.warn('The saved bestiary could not be loaded.', error);
   }
 }
@@ -764,12 +883,14 @@ function updateArrangementSummary(metrics, label = 'Best field') {
 }
 function addSnapshot(placements, nodes = 0) {
   const signature = snapshotSignature(placements);
-  if (app.snapshots.some(snapshot => snapshot.signature === signature)) return false;
+  if (app.snapshotSignatures.has(signature)) return false;
   const metrics = fieldMetrics(placements);
   if (!metrics || metrics.holes !== 0 || metrics.centroidEdgeCoast) return false;
-  app.snapshots.push({ placements, signature, metrics, nodes });
+  const summary = snapshotSummaryFromMetrics(metrics);
+  app.snapshots.push({ placements, signature, metrics, summary, familyInfo: summary.familyInfo, directions: summary.directions, nodes });
+  registerSnapshotSignature(signature);
   app.snapshots.sort((a, b) => a.metrics.score - b.metrics.score);
-  persistSnapshots();
+  persistSnapshots({ signature, nodes, summary });
   const familyId = metrics.centroidFamilyId, piecesView = app.sidebarMode === 'pieces', familyView = app.sidebarMode === 'families', followsSelectedFamily = familyView && !app.arrangementPinned && (!app.selectedFamily || app.selectedFamily === familyId), shouldFollow = piecesView || followsSelectedFamily;
   if (shouldFollow) {
     app.placements = placements;
@@ -782,6 +903,15 @@ function addSnapshot(placements, nodes = 0) {
   return true;
 }
 function createSeedPreview(metrics) {
+  if (metrics?.seedPreview) {
+    const data = metrics.seedPreview, preview = document.createElement('span');
+    preview.className = 'family-tab-preview seed-glyphs positioned-seed'; preview.style.aspectRatio = `${data.width} / ${data.height}`;
+    preview.setAttribute('aria-label', `Centroid #${String(activeCentroidId()).padStart(2, '0')} and adjacent seed shapes`);
+    data.cells.forEach(cell => {
+      const square = document.createElement('i'); square.className = `seed-position-cell ${cell.id === activeCentroidId() ? 'centroid' : ''}`; square.style.setProperty('--piece-color', app.pieces.find(piece => piece.id === cell.id)?.color || 'transparent'); square.style.left = `${(cell.x / data.width) * 100}%`; square.style.top = `${(cell.y / data.height) * 100}%`; square.style.width = `${100 / data.width}%`; square.style.height = `${100 / data.height}%`; square.setAttribute('aria-hidden', 'true'); preview.appendChild(square);
+    });
+    return preview;
+  }
   const centroidId = activeCentroidId(), familyIds = new Set([centroidId]);
   metrics.cells.filter(cell => metrics.map.get(key(cell.x, cell.y)) === centroidId).forEach(cell => adjacent(cell).forEach(next => { const id = metrics.map.get(key(next.x, next.y)); if (id && id !== centroidId) familyIds.add(id); }));
   const visibleCells = metrics.cells.filter(cell => familyIds.has(metrics.map.get(key(cell.x, cell.y))));
@@ -810,6 +940,7 @@ function fitPreviewToBox(preview, maxWidth, maxHeight) {
 }
 function selectSnapshot(snapshot) {
   const metrics = snapshotMetrics(snapshot), index = app.snapshots.indexOf(snapshot);
+  if (!metrics) return;
   hideAtlasHoverCard(); app.placements = snapshot.placements; app.selectedFamily = metrics.centroidFamilyId; app.arrangementPinned = true; app.lastFamilySelections.set(metrics.centroidFamilyId, snapshot.signature); app.sidebarMode = 'families';
   renderSidebarMode(); renderBoard(); renderSnapshots(); updateArrangementSummary(metrics, `Arrangement ${String(index + 1).padStart(2, '0')}`); document.querySelector('#searchStatus').textContent = 'Snapshot restored';
   persistUrlState();
@@ -824,6 +955,7 @@ function selectFamily(family, snapshots) {
   const remembered = app.lastFamilySelections.get(family), snapshot = snapshots.find(item => item.signature === remembered) || snapshots[0];
   if (!snapshot) return;
   const metrics = snapshotMetrics(snapshot);
+  if (!metrics) return;
   app.placements = snapshot.placements; app.selectedFamily = family; app.arrangementPinned = false; app.sidebarMode = 'families';
   renderSidebarMode(); renderBoard(); renderSnapshots(); updateArrangementSummary(metrics, `Family ${family}`); document.querySelector('#searchStatus').textContent = 'Family selected';
   persistUrlState();
@@ -831,29 +963,30 @@ function selectFamily(family, snapshots) {
 function renderSnapshots() {
   const root = document.querySelector('#snapshotList'), tabs = document.querySelector('#familyTabs'), detail = document.querySelector('#familyDetail'); root.innerHTML = ''; tabs.innerHTML = ''; detail.innerHTML = '';
   const families = new Map();
-  app.snapshots.forEach(snapshot => { const familyId = snapshotFamilyId(snapshot); if (!families.has(familyId)) families.set(familyId, []); families.get(familyId).push(snapshot); });
-  const allFamilies = [...families.entries()].filter(([, snapshots]) => snapshots.length);
-  const availableNeighborBands = [...new Set(allFamilies.map(([, snapshots]) => snapshotFamilyInfo(snapshots[0]).neighborCount ?? 0))].sort((a, b) => a - b);
+  app.snapshots.forEach(snapshot => { const familyId = snapshot.familyInfo?.id || snapshot.summary?.centroidFamilyId; if (!familyId) return; if (!families.has(familyId)) families.set(familyId, []); families.get(familyId).push(snapshot); });
+  const allFamilies = [...families.entries()].filter(([, snapshots]) => snapshots.length).map(([family, snapshots]) => [family, snapshots.slice().sort((a, b) => (snapshotSummary(a)?.score ?? Infinity) - (snapshotSummary(b)?.score ?? Infinity))]);
+  const availableNeighborBands = [...new Set(allFamilies.map(([, snapshots]) => snapshotSummary(snapshots[0])?.centroidNeighborCount ?? 0))].sort((a, b) => a - b);
   const bandFilter = document.querySelector('#familyBandFilter');
   if (bandFilter) {
     bandFilter.innerHTML = '<option value="">All neighbor bands</option>' + availableNeighborBands.map(count => `<option value="${count}">${count} neighbors</option>`).join('');
     bandFilter.value = app.neighborBandFilter == null || !availableNeighborBands.includes(app.neighborBandFilter) ? '' : String(app.neighborBandFilter);
     bandFilter.disabled = !availableNeighborBands.length;
   }
-  const visibleFamilies = allFamilies.filter(([, snapshots]) => app.neighborBandFilter == null || (snapshotFamilyInfo(snapshots[0]).neighborCount ?? 0) === app.neighborBandFilter);
+  const visibleFamilies = allFamilies.filter(([, snapshots]) => app.neighborBandFilter == null || (snapshotSummary(snapshots[0])?.centroidNeighborCount ?? 0) === app.neighborBandFilter);
   const orderedFamilies = visibleFamilies.sort((a, b) => { const aMetric = familySortMetric(a[1]), bMetric = familySortMetric(b[1]); return aMetric.primary - bMetric.primary || aMetric.secondary - bMetric.secondary; });
   const currentMetrics = app.placements ? fieldMetrics(app.placements) : null;
   if (!app.selectedFamily || !visibleFamilies.some(([family]) => family === app.selectedFamily)) app.selectedFamily = currentMetrics?.centroidFamilyId && visibleFamilies.some(([family]) => family === currentMetrics.centroidFamilyId) ? currentMetrics.centroidFamilyId : orderedFamilies[0]?.[0] || null;
   orderedFamilies.forEach(([family, snapshots]) => {
     const shell = document.createElement('div'); shell.className = 'family-tab-shell';
-    const tabMetrics = snapshotMetrics(snapshots[0]);
+    const tabMetrics = snapshotSummary(snapshots[0]);
+    if (!tabMetrics) return;
     const tab = document.createElement('button'); tab.type = 'button'; tab.className = `family-tab ${family === app.selectedFamily ? 'active' : ''}`; tab.setAttribute('aria-label', `Seed family ${family}, ${snapshots.length} arrangements`); tab.appendChild(createSeedPreview(tabMetrics)); tab.insertAdjacentHTML('beforeend', `<span class="family-tab-copy"><strong>${family}</strong><small>${snapshots.length}</small>${configuredPreferences().length ? `<small>${savedPreferenceMatchCount(snapshots[0])}/${configuredPreferences().length} hints</small>` : ''}</span>`); tab.addEventListener('click', () => selectFamily(family, snapshots));
     const setting = app.familySteering.get(family) || { enabled: false, weight: 1 }, steeringActive = app.searchStrategy !== 'breadth', steer = document.createElement('label'); steer.className = `family-steer-toggle ${steeringActive ? '' : 'inactive'}`; steer.title = steeringActive ? 'Include this family in weighted depth search' : 'Ignored during family breadth'; steer.innerHTML = `<input type="checkbox" aria-label="Include ${family} in weighted depth search" ${setting.enabled ? 'checked' : ''} ${steeringActive ? '' : 'disabled'}><span aria-hidden="true">◎</span>`;
     const checkbox = steer.querySelector('input'); checkbox.addEventListener('click', event => event.stopPropagation()); checkbox.addEventListener('change', event => { app.familySteering.set(family, { enabled: event.target.checked, weight: setting.weight || 1 }); persistFamilySteering(); renderSnapshots(); });
     shell.append(tab, steer); tabs.appendChild(shell);
   });
   const selectedRawSnapshots = orderedFamilies.find(([family]) => family === app.selectedFamily)?.[1] || [];
-  const selectedSnapshots = orderedSnapshots(selectedRawSnapshots.slice(0, app.arrangementDisplayLimit)), selectedBest = selectedSnapshots[0] ? snapshotMetrics(selectedSnapshots[0]) : null;
+  const selectedSnapshots = orderedSnapshots(selectedRawSnapshots).slice(0, app.arrangementDisplayLimit), selectedBest = selectedSnapshots[0] ? snapshotSummary(selectedSnapshots[0]) : null;
   if (selectedBest) {
     const familyId = selectedBest.centroidFamilyId || app.selectedFamily, setting = app.familySteering.get(familyId) || { enabled: false, weight: 1 };
     const savedHintCount = configuredPreferences().length, matchedHintCount = savedHintCount ? savedPreferenceMatchCount(selectedSnapshots[0]) : 0;
@@ -861,7 +994,7 @@ function renderSnapshots() {
     detail.innerHTML = `<div class="family-detail-copy"><strong>Seed family ${familyId}</strong><span>${selectedBest.centroidNeighborCount ?? (selectedBest.centroidFamily === 'none' ? 0 : selectedBest.centroidFamily.split(' + ').length)} direct neighbors of #${String(activeCentroidId()).padStart(2, '0')}: ${selectedBest.centroidFamily}</span><small>${steeringSummary}${selectedSnapshots.length} of ${selectedRawSnapshots.length} shown · ${savedHintCount ? `${matchedHintCount}/${savedHintCount} saved directions match · ` : ''}${preferenceSummary()} · best ${selectedBest.perimeter} coast · σ ${selectedBest.radialVariance.toFixed(1)} · inlet risk ${selectedBest.inletRisk.toFixed(1)}</small></div><label class="family-weight-control" for="familyWeightInput">weight <input id="familyWeightInput" type="number" min="0.1" max="5" step="0.1" value="${setting.weight}"></label>`;
     const weightInput = detail.querySelector('#familyWeightInput'); weightInput.addEventListener('change', event => { const weight = Math.min(5, Math.max(.1, Number(event.target.value) || 1)); app.familySteering.set(familyId, { enabled: Boolean(setting.enabled), weight }); persistFamilySteering(); renderSnapshots(); });
   }
-  const visibleSnapshots = new Set(selectedSnapshots), variantGroups = arrangementVariantGroups(selectedRawSnapshots);
+  const visibleSnapshots = new Set(selectedSnapshots), variantGroups = arrangementVariantGroups(selectedSnapshots);
   for (const group of variantGroups) {
     const visibleEntries = group.entries.filter(entry => visibleSnapshots.has(entry.snapshot));
     if (!visibleEntries.length) continue;
@@ -881,7 +1014,7 @@ function renderSnapshots() {
     const more = document.createElement('button'); more.type = 'button'; more.className = 'snapshot-more-button'; more.textContent = `Show ${Math.min(24, selectedRawSnapshots.length - selectedSnapshots.length)} more · ${selectedRawSnapshots.length - selectedSnapshots.length} remain`; more.addEventListener('click', () => { app.arrangementDisplayLimit += 24; renderSnapshots(); }); root.appendChild(more);
   }
   document.querySelector('#snapshotCount').textContent = String(selectedRawSnapshots.length).padStart(2, '0'); document.querySelector('#familyCount').textContent = String(orderedFamilies.length).padStart(2, '0');
-  const familyFilterHint = document.querySelector('#familyFilterHint'); if (familyFilterHint) familyFilterHint.textContent = app.neighborBandFilter == null ? `${allFamilies.length} families observed` : `${orderedFamilies.length} of ${allFamilies.length} families · ${app.neighborBandFilter}-neighbor band`;
+  const familyFilterHint = document.querySelector('#familyFilterHint'); if (familyFilterHint) { const pending = Math.max(0, app.snapshots.length - app.snapshotIndexCursor); familyFilterHint.textContent = `${app.neighborBandFilter == null ? allFamilies.length : `${orderedFamilies.length} of ${allFamilies.length}`} families observed${pending ? ` · indexing ${pending} banked` : ''}`; }
   const sortControl = document.querySelector('#familySort'); if (sortControl) sortControl.value = app.familySort;
   const arrangementSortControl = document.querySelector('#arrangementSort'); if (arrangementSortControl) arrangementSortControl.value = app.arrangementSort;
   const preferenceToggle = document.querySelector('#preferenceToggle'); if (preferenceToggle) { const active = configuredPreferences().length > 0; preferenceToggle.textContent = app.preferenceEnabled && active ? (app.preferenceMode === 'only' ? `Filter: on · ${configuredPreferences().length}` : `Hints: on · ${configuredPreferences().length}`) : `Hints: off · ${configuredPreferences().length}`; preferenceToggle.classList.toggle('active', app.preferenceEnabled && active); preferenceToggle.setAttribute('aria-pressed', String(app.preferenceEnabled && active)); }
@@ -897,14 +1030,15 @@ function renderSnapshots() {
 function atlasFamilyEntries() {
   const families = new Map();
   app.snapshots.forEach(snapshot => {
-    const family = snapshotFamilyId(snapshot);
+    const family = snapshot.familyInfo?.id || snapshot.summary?.centroidFamilyId;
+    if (!family) return;
     if (!families.has(family)) families.set(family, []);
     families.get(family).push(snapshot);
   });
   return [...families.entries()].map(([family, snapshots]) => {
-    const best = snapshots[0], metrics = snapshotMetrics(best), neighborCount = metrics.centroidNeighborCount ?? (metrics.centroidFamily === 'none' ? 0 : metrics.centroidFamily.split(' + ').length);
+    const best = snapshots.slice().sort((a, b) => (snapshotSummary(a)?.score ?? Infinity) - (snapshotSummary(b)?.score ?? Infinity))[0], metrics = snapshotSummary(best), neighborCount = metrics?.centroidNeighborCount ?? 0;
     return { family, snapshots, best, neighborCount };
-  }).sort((a, b) => snapshotMetrics(a.best).perimeter - snapshotMetrics(b.best).perimeter || snapshotMetrics(a.best).score - snapshotMetrics(b.best).score);
+  }).sort((a, b) => (snapshotSummary(a.best)?.perimeter ?? Infinity) - (snapshotSummary(b.best)?.perimeter ?? Infinity) || (snapshotSummary(a.best)?.score ?? Infinity) - (snapshotSummary(b.best)?.score ?? Infinity));
 }
 let atlasHoverHideTimer = null;
 let hoverSuppressed = false;
@@ -952,9 +1086,9 @@ function showAtlasHoverCard(entry, anchor) {
   if (hoverSuppressed) return;
   hideAtlasHoverCard();
   const card = document.createElement('aside'); card.className = 'atlas-hover-card'; card.setAttribute('role', 'tooltip');
-  const preview = createSeedPreview(entry.best.metrics); preview.className = 'atlas-hover-seed-preview';
+  const summary = snapshotSummary(entry.best); const preview = createSeedPreview(summary); preview.className = 'atlas-hover-seed-preview';
   fitPreviewToBox(preview, Math.min(650, window.innerWidth * .43), 320);
-  card.innerHTML = `<button type="button" class="hover-card-close" aria-label="Close preview">×</button><p class="eyebrow accent">Seed family preview</p><div class="atlas-hover-heading"><strong>${entry.family}</strong><span>${entry.neighborCount} neighbors</span></div><div class="atlas-hover-image"></div><div class="atlas-hover-meta"><span>${entry.snapshots.length} arrangement${entry.snapshots.length === 1 ? '' : 's'} banked</span><span>${entry.best.metrics.perimeter} coastline · ${entry.best.metrics.enclosure} enclosure</span></div><small class="atlas-hover-seed">${entry.best.metrics.centroidFamily || 'no adjacent shapes'}</small>`;
+  card.innerHTML = `<button type="button" class="hover-card-close" aria-label="Close preview">×</button><p class="eyebrow accent">Seed family preview</p><div class="atlas-hover-heading"><strong>${entry.family}</strong><span>${entry.neighborCount} neighbors</span></div><div class="atlas-hover-image"></div><div class="atlas-hover-meta"><span>${entry.snapshots.length} arrangement${entry.snapshots.length === 1 ? '' : 's'} banked</span><span>${summary.perimeter} coastline · ${summary.enclosure} enclosure</span></div><small class="atlas-hover-seed">${summary.centroidFamily || 'no adjacent shapes'}</small>`;
   card.querySelector('.atlas-hover-image').appendChild(preview);
   document.body.appendChild(card);
   positionHoverCard(card, anchor); bindHoverCardDismiss(card);
@@ -988,15 +1122,15 @@ function renderAtlasView() {
   if (!entries.length) { plot.innerHTML = '<div class="plot-empty">Capture arrangements to populate the observed phase map.</div>'; return; }
   const neighborCounts = [...new Set(entries.map(entry => entry.neighborCount))].sort((a, b) => a - b), bands = new Map(neighborCounts.map((count, index) => [count, { index, entries: [] }]));
   entries.forEach(entry => bands.get(entry.neighborCount).entries.push(entry));
-  const minCoast = Math.min(...entries.map(entry => entry.best.metrics.perimeter)), maxCoast = Math.max(...entries.map(entry => entry.best.metrics.perimeter)), coastSpan = Math.max(1, maxCoast - minCoast), maxArrangements = Math.max(1, ...entries.map(entry => entry.snapshots.length)), bandWidth = 80 / neighborCounts.length;
+  const minCoast = Math.min(...entries.map(entry => snapshotSummary(entry.best).perimeter)), maxCoast = Math.max(...entries.map(entry => snapshotSummary(entry.best).perimeter)), coastSpan = Math.max(1, maxCoast - minCoast), maxArrangements = Math.max(1, ...entries.map(entry => entry.snapshots.length)), bandWidth = 80 / neighborCounts.length;
   bands.forEach(band => {
     const columns = Math.min(10, Math.max(1, Math.ceil(Math.sqrt(band.entries.length * 1.8))));
     band.entries.forEach((entry, index) => {
       const column = index % columns, x = 10 + band.index * bandWidth + bandWidth * 0.09 + ((column + .5) / columns) * bandWidth * 0.82;
       const marker = document.createElement('button'); marker.type = 'button'; marker.className = 'atlas-family-marker'; marker.title = `${entry.family}: ${entry.neighborCount} centroid neighbors · ${entry.snapshots.length} arrangements`;
-      marker.style.left = `${x}%`; marker.style.top = `${10 + ((entry.best.metrics.perimeter - minCoast) / coastSpan) * 80}%`; marker.style.setProperty('--marker-size', `${30 + Math.min(34, (entry.snapshots.length / maxArrangements) * 34)}px`);
-      const preview = createSeedPreview(entry.best.metrics); preview.classList.add('atlas-seed-preview'); marker.appendChild(preview); marker.insertAdjacentHTML('beforeend', `<span class="atlas-marker-label">${entry.family}</span>`); marker.addEventListener('click', () => { selectAtlasFamily(entry); setTopView('solver'); }); bindAtlasHoverCard(marker, entry); plot.appendChild(marker);
-      const card = document.createElement('button'); card.type = 'button'; card.className = 'atlas-family-card'; const cardPreview = createSeedPreview(entry.best.metrics); cardPreview.classList.add('atlas-card-preview'); card.appendChild(cardPreview); card.insertAdjacentHTML('beforeend', `<span><strong>${entry.family}</strong><small>${entry.neighborCount} neighbors · ${entry.snapshots.length} arrangements</small><small>${entry.best.metrics.perimeter} coast · ${entry.best.metrics.enclosure}</small></span>`); card.addEventListener('click', () => { selectAtlasFamily(entry); setTopView('solver'); }); bindAtlasHoverCard(card, entry); grid.appendChild(card);
+      const summary = snapshotSummary(entry.best); marker.style.left = `${x}%`; marker.style.top = `${10 + ((summary.perimeter - minCoast) / coastSpan) * 80}%`; marker.style.setProperty('--marker-size', `${30 + Math.min(34, (entry.snapshots.length / maxArrangements) * 34)}px`);
+      const preview = createSeedPreview(summary); preview.classList.add('atlas-seed-preview'); marker.appendChild(preview); marker.insertAdjacentHTML('beforeend', `<span class="atlas-marker-label">${entry.family}</span>`); marker.addEventListener('click', () => { selectAtlasFamily(entry); setTopView('solver'); }); bindAtlasHoverCard(marker, entry); plot.appendChild(marker);
+      const card = document.createElement('button'); card.type = 'button'; card.className = 'atlas-family-card'; const cardPreview = createSeedPreview(summary); cardPreview.classList.add('atlas-card-preview'); card.appendChild(cardPreview); card.insertAdjacentHTML('beforeend', `<span><strong>${entry.family}</strong><small>${entry.neighborCount} neighbors · ${entry.snapshots.length} arrangements</small><small>${summary.perimeter} coast · ${summary.enclosure}</small></span>`); card.addEventListener('click', () => { selectAtlasFamily(entry); setTopView('solver'); }); bindAtlasHoverCard(card, entry); grid.appendChild(card);
     });
   });
 }
@@ -1115,7 +1249,7 @@ function launchSearchPass() {
   worker.onmessage = event => { const data = event.data; if (data.type === 'progress') { app.nodes = startingNodes + data.nodes; if (app.nodes - app.lastPersistedNodes >= 5000) { app.totalNodes = app.nodes; persistSearchProgress(true); } updateSearchTelemetry(); document.querySelector('#searchStatus').textContent = `Exploring pass ${app.pass + 1} · depth ${data.depth} / 14`; const depth = document.querySelector('#searchDepth'), beam = document.querySelector('#searchBeam'), bar = document.querySelector('#searchBarFill'); if (depth) depth.textContent = `Pass ${app.pass + 1} · layer ${data.depth} / 14`; if (beam) beam.textContent = `${data.beam} candidate fields · ${data.families || 0} centroid seed families · ${data.nodes.toLocaleString()} placements checked`; if (bar) bar.style.width = `${Math.min(100, (data.depth / 14) * 100)}%`; } else if (data.type === 'done') { worker.terminate(); app.searchWorker = null; app.solving = false; app.pass++; app.completedPasses++; app.totalNodes = startingNodes + (data.nodes || 0); app.nodes = app.totalNodes; persistSearchProgress(true); updateSearchTelemetry(); if (data.placements) { const added = addSnapshot(data.placements, data.nodes); document.querySelector('#searchStatus').textContent = added ? `Arrangement ${String(app.snapshots.length).padStart(2, '0')} captured · continuing search` : 'Duplicate cover skipped · continuing search'; if (added) toast(`Arrangement ${String(app.snapshots.length).padStart(2, '0')} captured and ranked`); } else document.querySelector('#searchStatus').textContent = `Pass ${app.pass} complete · continuing search`; if (app.continuous) app.searchTimer = setTimeout(launchSearchPass, 80); } };
   worker.onerror = () => { worker.terminate(); app.searchWorker = null; app.solving = false; if (app.continuous) { document.querySelector('#searchStatus').textContent = 'Worker restarted safely · continuing search'; app.searchTimer = setTimeout(launchSearchPass, 120); } else stopContinuousSearch('Search stopped safely'); };
   const families = new Map();
-  app.snapshots.forEach(snapshot => { const familyId = snapshotFamilyId(snapshot); if (!families.has(familyId)) families.set(familyId, []); families.get(familyId).push(snapshot); });
+  app.snapshots.forEach(snapshot => { const familyId = snapshot.familyInfo?.id || snapshot.summary?.centroidFamilyId; if (!familyId) return; if (!families.has(familyId)) families.set(familyId, []); families.get(familyId).push(snapshot); });
   const orderedFamilies = [...families.entries()].map(([family, snapshots]) => [family, orderedSnapshots(snapshots)]).filter(([, snapshots]) => snapshots.length).sort((a, b) => { const aMetric = familySortMetric(a[1]), bMetric = familySortMetric(b[1]); return aMetric.primary - bMetric.primary || aMetric.secondary - bMetric.secondary; });
   const familySeeds = Object.fromEntries(orderedFamilies.map(([family, snapshots]) => [family, snapshotMetrics(snapshots[0]).centroidSeed]));
   const steeringPass = app.searchStrategy === 'breadth'
@@ -1123,12 +1257,12 @@ function launchSearchPass() {
     : TDOTDHFamilySteering.targetForPass(app.familySteering, orderedFamilies.map(([family]) => family), familySeeds, app.familySteeringPass);
   app.familySteeringPass = steeringPass.nextPass;
   const target = steeringPass.target, knownCentroidFamilies = [...families.keys()];
-  worker.postMessage({ pieces: app.pieces, centroidId: activeCentroidId(), knownCentroidFamilies, knownSignatures: app.snapshots.map(snapshot => snapshot.signature || snapshotSignature(snapshot.placements)), searchHints: app.searchHints, searchStrategy: app.searchStrategy, targetNeighborCount: app.neighborTarget, targetFamily: target?.familyId || null, targetSeed: target?.seed || null, searchSalt: target?.searchSalt || `open:pass-${app.pass}`, rootChoice: target?.threadIndex || 0, positionPreferences: Object.fromEntries(configuredPreferences().map(preference => [preference.pieceId, preference.direction])), positionLocks: Object.fromEntries(app.positionLocks.entries()), coastBias: app.coastBias, gravityBias: app.gravityBias, inletBias: app.inletBias });
+  worker.postMessage({ pieces: app.pieces, centroidId: activeCentroidId(), knownCentroidFamilies, knownSignatures: workerKnownSignatures(), searchHints: app.searchHints, searchStrategy: app.searchStrategy, targetNeighborCount: app.neighborTarget, targetFamily: target?.familyId || null, targetSeed: target?.seed || null, searchSalt: target?.searchSalt || `open:pass-${app.pass}`, rootChoice: target?.threadIndex || 0, positionPreferences: Object.fromEntries(configuredPreferences().map(preference => [preference.pieceId, preference.direction])), positionLocks: Object.fromEntries(app.positionLocks.entries()), coastBias: app.coastBias, gravityBias: app.gravityBias, inletBias: app.inletBias });
 }
 function solve() { if (app.continuous) { stopContinuousSearch(); return; } app.continuous = true; app.pass = 0; app.familySteeringPass = 0; setSearchButton(); document.querySelector('#searchStatus').textContent = 'Growing connected candidates'; showSearchBoard(); launchSearchPass(); }
-function resetApp() { if (app.searchWorker) app.searchWorker.terminate(); if (app.searchTimer) clearTimeout(app.searchTimer); app.searchWorker = null; app.searchTimer = null; app.solving = false; app.continuous = false; app.sidebarMode = 'pieces'; app.selectedFamily = null; app.arrangementPinned = false; app.placements = app.snapshots[0]?.placements || null; app.nodes = app.totalNodes; app.pass = 0; document.querySelector('#solveButton').disabled = false; document.querySelector('#solveButton').innerHTML = '<span class="spark">✦</span> Find a new arrangement'; document.querySelector('#searchStatus').textContent = app.snapshots.length ? `Ready to search · ${app.snapshots.length} banked` : 'Ready to search'; document.querySelector('#arrangementLabel').innerHTML = 'Variable field <span class="divider">/</span> source-locked'; document.querySelector('#stageTitle').textContent = 'Search the open field.'; document.querySelector('#stageSubtitle').textContent = `No rectangle is prescribed. Find a dense connected packing with zero internal holes and #${String(activeCentroidId()).padStart(2, '0')} away from every coast.`; renderBoard(); renderSnapshots(); renderSidebarMode(); if (app.placements) updateArrangementSummary(app.snapshots[0].metrics); persistUrlState(); }
+function resetApp() { if (app.searchWorker) app.searchWorker.terminate(); if (app.searchTimer) clearTimeout(app.searchTimer); app.searchWorker = null; app.searchTimer = null; app.solving = false; app.continuous = false; app.sidebarMode = 'pieces'; app.selectedFamily = null; app.arrangementPinned = false; if (app.snapshots[0]) { hydrateSnapshot(app.snapshots[0]); app.placements = app.snapshots[0].placements; } else app.placements = null; app.nodes = app.totalNodes; app.pass = 0; document.querySelector('#solveButton').disabled = false; document.querySelector('#solveButton').innerHTML = '<span class="spark">✦</span> Find a new arrangement'; document.querySelector('#searchStatus').textContent = app.snapshots.length ? `Ready to search · ${app.snapshots.length} banked` : 'Ready to search'; document.querySelector('#arrangementLabel').innerHTML = 'Variable field <span class="divider">/</span> source-locked'; document.querySelector('#stageTitle').textContent = 'Search the open field.'; document.querySelector('#stageSubtitle').textContent = `No rectangle is prescribed. Find a dense connected packing with zero internal holes and #${String(activeCentroidId()).padStart(2, '0')} away from every coast.`; renderBoard(); renderSnapshots(); renderSidebarMode(); if (app.placements) updateArrangementSummary(snapshotMetrics(app.snapshots[0])); persistUrlState(); }
 
-initializePresetState(); restoreSearchSettings(); app.pieces = createPieces(); restorePositionPreferences(); restorePositionLocks(); restoreFamilySteering(); restoreSnapshots(); restoreSearchProgress(); app.placements = app.snapshots[0]?.placements || null; restoreUrlState(); renderPresetIdentity(); renderPieceList(); renderBoard(); renderInspector(); renderSnapshots(); renderSidebarMode(); if (app.placements) updateArrangementSummary(snapshotMetrics(app.snapshots.find(snapshot => snapshot.placements === app.placements) || app.snapshots[0])); setTopView(urlState().view || app.topView || 'solver');
+initializePresetState(); restoreSearchSettings(); app.pieces = createPieces(); restorePositionPreferences(); restorePositionLocks(); restoreFamilySteering(); restoreSnapshots(); restoreSearchProgress(); if (app.snapshots[0]) { hydrateSnapshot(app.snapshots[0]); app.placements = app.snapshots[0].placements; } restoreUrlState(); renderPresetIdentity(); renderPieceList(); renderBoard(); renderInspector(); renderSnapshots(); renderSidebarMode(); if (app.placements) updateArrangementSummary(snapshotMetrics(app.snapshots.find(snapshot => snapshot.placements === app.placements) || app.snapshots[0])); setTopView(urlState().view || app.topView || 'solver');
 document.querySelector('#solveButton').addEventListener('click', solve);
 document.querySelector('#resetButton').addEventListener('click', resetApp);
 document.querySelector('#helpButton').addEventListener('click', () => document.querySelector('#helpDialog').showModal()); document.querySelector('#closeDialog').addEventListener('click', () => document.querySelector('#helpDialog').close());
