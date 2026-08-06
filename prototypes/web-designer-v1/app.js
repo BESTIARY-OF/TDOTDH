@@ -565,19 +565,6 @@ function restoreSearchProgress() {
 function persistSearchProgress(exact = false) {
   try { const value = { totalNodes: app.totalNodes, completedPasses: app.completedPasses, exact, updatedAt: Date.now() }; app.presetData.progress = value; persistPresetStore(); localStorage.setItem(SEARCH_PROGRESS_STORAGE_KEY, JSON.stringify(value)); app.lastPersistedNodes = app.totalNodes; } catch (error) { console.warn('The search progress could not be saved.', error); }
 }
-function familySteeringEntries(orderedFamilies = []) {
-  const known = new Set(orderedFamilies.map(([family]) => family));
-  return [...app.familySteering.entries()].filter(([familyId, setting]) => known.has(familyId) && setting.enabled).map(([familyId, setting]) => ({ familyId, weight: Math.min(5, Math.max(.1, Number(setting.weight) || 1)), threads: Math.max(1, Math.round(Math.min(5, Math.max(.1, Number(setting.weight) || 1)))) }));
-}
-function nextFamilySteeringTarget(orderedFamilies) {
-  const entries = familySteeringEntries(orderedFamilies), schedule = [];
-  entries.forEach(entry => { for (let index = 0; index < entry.threads; index++) schedule.push({ familyId: entry.familyId, threadIndex: index }); });
-  if (!schedule.length) return null;
-  const scheduleIndex = app.familySteeringPass % schedule.length, round = Math.floor(app.familySteeringPass / schedule.length), slot = schedule[scheduleIndex]; app.familySteeringPass += 1;
-  const familyId = slot.familyId;
-  const snapshot = app.snapshots.find(item => snapshotMetrics(item).centroidFamilyId === familyId);
-  return snapshot ? { familyId, seed: snapshotMetrics(snapshot).centroidSeed, threadIndex: slot.threadIndex, round, searchSalt: `${familyId}:thread-${slot.threadIndex}:round-${round}` } : null;
-}
 function defaultPieceColor(id) { return COLORS[activePieceIds().indexOf(id)] || '#9aafcc'; }
 function createPieces() {
   const savedColors = savedPieceColors();
@@ -1130,7 +1117,12 @@ function launchSearchPass() {
   const families = new Map();
   app.snapshots.forEach(snapshot => { const familyId = snapshotFamilyId(snapshot); if (!families.has(familyId)) families.set(familyId, []); families.get(familyId).push(snapshot); });
   const orderedFamilies = [...families.entries()].map(([family, snapshots]) => [family, orderedSnapshots(snapshots)]).filter(([, snapshots]) => snapshots.length).sort((a, b) => { const aMetric = familySortMetric(a[1]), bMetric = familySortMetric(b[1]); return aMetric.primary - bMetric.primary || aMetric.secondary - bMetric.secondary; });
-  const target = app.searchStrategy === 'breadth' ? null : nextFamilySteeringTarget(orderedFamilies), knownCentroidFamilies = [...families.keys()];
+  const familySeeds = Object.fromEntries(orderedFamilies.map(([family, snapshots]) => [family, snapshotMetrics(snapshots[0]).centroidSeed]));
+  const steeringPass = app.searchStrategy === 'breadth'
+    ? { target: null, nextPass: app.familySteeringPass }
+    : TDOTDHFamilySteering.targetForPass(app.familySteering, orderedFamilies.map(([family]) => family), familySeeds, app.familySteeringPass);
+  app.familySteeringPass = steeringPass.nextPass;
+  const target = steeringPass.target, knownCentroidFamilies = [...families.keys()];
   worker.postMessage({ pieces: app.pieces, centroidId: activeCentroidId(), knownCentroidFamilies, knownSignatures: app.snapshots.map(snapshot => snapshot.signature || snapshotSignature(snapshot.placements)), searchHints: app.searchHints, searchStrategy: app.searchStrategy, targetNeighborCount: app.neighborTarget, targetFamily: target?.familyId || null, targetSeed: target?.seed || null, searchSalt: target?.searchSalt || `open:pass-${app.pass}`, rootChoice: target?.threadIndex || 0, positionPreferences: Object.fromEntries(configuredPreferences().map(preference => [preference.pieceId, preference.direction])), positionLocks: Object.fromEntries(app.positionLocks.entries()), coastBias: app.coastBias, gravityBias: app.gravityBias, inletBias: app.inletBias });
 }
 function solve() { if (app.continuous) { stopContinuousSearch(); return; } app.continuous = true; app.pass = 0; app.familySteeringPass = 0; setSearchButton(); document.querySelector('#searchStatus').textContent = 'Growing connected candidates'; showSearchBoard(); launchSearchPass(); }
