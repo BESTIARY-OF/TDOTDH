@@ -594,7 +594,7 @@ function restorePositionLocks() {
     if (!saved || typeof saved !== 'object') return;
     Object.entries(saved).forEach(([pieceId, lock]) => {
       const id = Number(pieceId);
-      if (activePieceIds().includes(id) && id !== activeCentroidId() && lock && Number.isFinite(Number(lock.dx)) && Number.isFinite(Number(lock.dy))) app.positionLocks.set(id, { dx: Number(lock.dx), dy: Number(lock.dy) });
+      if (activePieceIds().includes(id) && id !== activeCentroidId() && lock && Number.isFinite(Number(lock.dx)) && Number.isFinite(Number(lock.dy))) app.positionLocks.set(id, { dx: Number(lock.dx), dy: Number(lock.dy), ...(lock.familyId ? { familyId: lock.familyId } : {}), ...(lock.geometryFingerprint ? { geometryFingerprint: lock.geometryFingerprint } : {}) });
     });
   } catch (error) {
     console.warn('The exact placement locks could not be restored.', error);
@@ -608,6 +608,27 @@ function positionLocksForTarget(target) {
   if (!target?.familyId) return all;
   const currentFingerprint = typeof activePieceGeometryFingerprint === 'function' ? activePieceGeometryFingerprint() : null;
   return Object.fromEntries([...app.positionLocks.entries()].filter(([, lock]) => lock?.familyId === target.familyId && (!lock.geometryFingerprint || lock.geometryFingerprint === currentFingerprint)));
+}
+function geometryFingerprint(cellsById) {
+  return [...cellsById].sort((a, b) => a.id - b.id).map(({ id, cells }) => `${id}:${normalize(cells).map(cell => `${cell.x},${cell.y}`).join(';')}`).join('|');
+}
+function activePieceGeometryFingerprint() {
+  return geometryFingerprint(app.pieces.map(piece => ({ id: piece.id, cells: applyLock(piece) })));
+}
+function placementGeometryFingerprint(placements) {
+  return geometryFingerprint((placements || []).map(placement => ({ id: placement.id, cells: placement.cells || [] })));
+}
+function validateSnapshotGeometry(snapshot) {
+  if (!snapshot?.placements) return { compatible: false, code: 'not-hydrated', fingerprint: null };
+  const expected = activePieceGeometryFingerprint(), actual = placementGeometryFingerprint(snapshot.placements), compatible = actual === expected;
+  snapshot.geometryFingerprint = actual;
+  if (snapshot.summary) snapshot.summary = { ...snapshot.summary, geometryFingerprint: actual, geometryCompatible: compatible };
+  snapshot.incompatible = compatible ? null : { code: 'piece-geometry-mismatch', fingerprint: actual };
+  return { compatible, code: compatible ? null : 'piece-geometry-mismatch', fingerprint: actual };
+}
+function snapshotCompatibleForSearch(snapshot) {
+  if (!snapshotMetrics(snapshot)) return false;
+  return validateSnapshotGeometry(snapshot).compatible;
 }
 function placementOrigin(placement) {
   if (!placement?.cells?.length) return null;
@@ -839,11 +860,11 @@ function seedPreviewData(metrics) {
   const minY = Math.min(...visibleCells.map(cell => cell.y)), maxY = Math.max(...visibleCells.map(cell => cell.y));
   return { width: maxX - minX + 1, height: maxY - minY + 1, cells: visibleCells.map(cell => ({ id: metrics.map.get(key(cell.x, cell.y)), x: cell.x - minX, y: cell.y - minY })) };
 }
-function snapshotSummaryFromMetrics(metrics) {
+function snapshotSummaryFromMetrics(metrics, placements = null) {
   if (!metrics) return null;
   const directions = {};
   activePieceIds().filter(id => id !== activeCentroidId()).forEach(id => { directions[id] = pieceDirections(metrics, id); });
-  return { version: SNAPSHOT_INDEX_VERSION, familyInfo: { family: metrics.centroidFamily, seed: metrics.centroidSeed, id: metrics.centroidFamilyId, neighborCount: metrics.centroidNeighborCount }, width: metrics.width, height: metrics.height, area: metrics.area, perimeter: metrics.perimeter, density: metrics.density, enclosure: metrics.enclosure, centroidCoast: metrics.centroidCoast, centroidEdgeCoast: metrics.centroidEdgeCoast, centroidCornerCoast: metrics.centroidCornerCoast, centroidFamily: metrics.centroidFamily, centroidFamilyId: metrics.centroidFamilyId, centroidSeed: metrics.centroidSeed, centroidNeighborCount: metrics.centroidNeighborCount, centerSquareDistance: metrics.centerSquareDistance, centroidSquareOffset: metrics.centroidSquareOffset, centerOffset: metrics.centerOffset, radialVariance: metrics.radialVariance, gravityVariance: metrics.gravityVariance, gravityOffset: metrics.gravityOffset, gravityTension: metrics.gravityTension, coastMean: metrics.coastMean, score: metrics.score, inletCells: metrics.inletCells, inletEdges: metrics.inletEdges, peninsulaDepth: metrics.peninsulaDepth, nestedPeninsulaDepth: metrics.nestedPeninsulaDepth, terminalChains: metrics.terminalChains, inletRisk: metrics.inletRisk, directions, seedPreview: seedPreviewData(metrics) };
+  return { version: SNAPSHOT_INDEX_VERSION, familyInfo: { family: metrics.centroidFamily, seed: metrics.centroidSeed, id: metrics.centroidFamilyId, neighborCount: metrics.centroidNeighborCount }, width: metrics.width, height: metrics.height, area: metrics.area, perimeter: metrics.perimeter, density: metrics.density, enclosure: metrics.enclosure, centroidCoast: metrics.centroidCoast, centroidEdgeCoast: metrics.centroidEdgeCoast, centroidCornerCoast: metrics.centroidCornerCoast, centroidFamily: metrics.centroidFamily, centroidFamilyId: metrics.centroidFamilyId, centroidSeed: metrics.centroidSeed, centroidNeighborCount: metrics.centroidNeighborCount, centerSquareDistance: metrics.centerSquareDistance, centroidSquareOffset: metrics.centroidSquareOffset, centerOffset: metrics.centerOffset, radialVariance: metrics.radialVariance, gravityVariance: metrics.gravityVariance, gravityOffset: metrics.gravityOffset, gravityTension: metrics.gravityTension, coastMean: metrics.coastMean, score: metrics.score, inletCells: metrics.inletCells, inletEdges: metrics.inletEdges, peninsulaDepth: metrics.peninsulaDepth, nestedPeninsulaDepth: metrics.nestedPeninsulaDepth, terminalChains: metrics.terminalChains, inletRisk: metrics.inletRisk, directions, seedPreview: seedPreviewData(metrics), ...(placements ? { geometryFingerprint: placementGeometryFingerprint(placements), geometryCompatible: true } : {}) };
 }
 function hydrateSnapshot(snapshot) {
   if (snapshot.placements) return true;
@@ -859,14 +880,14 @@ function snapshotMetrics(snapshot) {
   if (!snapshot.metrics) {
     if (!hydrateSnapshot(snapshot)) return null;
     snapshot.metrics = fieldMetrics(snapshot.placements);
-    if (snapshot.metrics && !snapshot.summary) snapshot.summary = snapshotSummaryFromMetrics(snapshot.metrics);
+    if (snapshot.metrics && !snapshot.summary) snapshot.summary = snapshotSummaryFromMetrics(snapshot.metrics, snapshot.placements);
     if (snapshot.metrics) snapshot.familyInfo = snapshot.summary?.familyInfo || centroidSeedInfo(snapshot.placements);
   }
   return snapshot.metrics;
 }
 function snapshotSummary(snapshot) {
   if (snapshot.summary) return snapshot.summary;
-  if (snapshot.metrics) return snapshot.summary = snapshotSummaryFromMetrics(snapshot.metrics);
+  if (snapshot.metrics) return snapshot.summary = snapshotSummaryFromMetrics(snapshot.metrics, snapshot.placements);
   const metrics = snapshotMetrics(snapshot);
   return metrics ? snapshot.summary : null;
 }
@@ -883,7 +904,7 @@ function indexSnapshotBatch(limit = SNAPSHOT_INDEX_BATCH) {
     if (snapshot.summary) continue;
     const metrics = snapshotMetrics(snapshot);
     if (!metrics) continue;
-    snapshot.summary = snapshotSummaryFromMetrics(metrics); snapshot.familyInfo = snapshot.summary.familyInfo; snapshot.directions = snapshot.summary.directions; snapshot.metrics = null; indexed.push(snapshot);
+    snapshot.summary = snapshotSummaryFromMetrics(metrics, snapshot.placements); snapshot.familyInfo = snapshot.summary.familyInfo; snapshot.directions = snapshot.summary.directions; snapshot.metrics = null; indexed.push(snapshot);
     if (snapshot.placements !== app.placements) snapshot.placements = null;
     changed = true;
   }
@@ -958,7 +979,7 @@ function addSnapshot(placements, nodes = 0) {
   if (app.snapshotSignatures.has(signature)) return false;
   const metrics = fieldMetrics(placements);
   if (!metrics || metrics.holes !== 0 || metrics.centroidEdgeCoast) return false;
-  const summary = snapshotSummaryFromMetrics(metrics);
+  const summary = snapshotSummaryFromMetrics(metrics, placements);
   app.snapshots.push({ placements, signature, metrics, summary, familyInfo: summary.familyInfo, directions: summary.directions, nodes });
   registerSnapshotSignature(signature);
   // Hydrated bank entries intentionally keep only their compact summary;
@@ -1324,7 +1345,7 @@ function launchSearchPass() {
   worker.onmessage = event => { const data = event.data; if (data.type === 'progress') { app.nodes = startingNodes + data.nodes; if (app.nodes - app.lastPersistedNodes >= 5000) { app.totalNodes = app.nodes; persistSearchProgress(true); } updateSearchTelemetry(); document.querySelector('#searchProgress')?.replaceChildren(`Pass ${app.pass + 1} · layer ${data.depth} / 14`); const depth = document.querySelector('#searchDepth'), beam = document.querySelector('#searchBeam'), bar = document.querySelector('#searchBarFill'); if (depth) depth.textContent = `Pass ${app.pass + 1} · layer ${data.depth} / 14`; if (beam) beam.textContent = `${data.beam} candidate fields · ${data.families || 0} centroid seed families · ${data.nodes.toLocaleString()} placements checked`; if (bar) bar.style.width = `${Math.min(100, (data.depth / 14) * 100)}%`; } else if (data.type === 'done') { worker.terminate(); app.searchWorker = null; app.solving = false; app.pass++; app.completedPasses++; app.totalNodes = startingNodes + (data.nodes || 0); app.nodes = app.totalNodes; persistSearchProgress(true); updateSearchTelemetry(); if (data.placements) { const added = addSnapshot(data.placements, data.nodes); document.querySelector('#searchStatus').textContent = added ? `Arrangement ${String(app.snapshots.length).padStart(2, '0')} captured` : 'Duplicate cover skipped'; if (added) toast(`Arrangement ${String(app.snapshots.length).padStart(2, '0')} captured and ranked`); } else document.querySelector('#searchStatus').textContent = 'Pass complete · continuing search'; document.querySelector('#searchProgress')?.replaceChildren(`Pass ${app.pass} complete · ${app.totalNodes.toLocaleString()} nodes`); if (app.continuous) app.searchTimer = setTimeout(launchSearchPass, 80); } };
   worker.onerror = () => { worker.terminate(); app.searchWorker = null; app.solving = false; if (app.continuous) { document.querySelector('#searchStatus').textContent = 'Worker restarted safely'; document.querySelector('#searchProgress')?.replaceChildren(`Pass ${app.pass + 1} will retry`); app.searchTimer = setTimeout(launchSearchPass, 120); } else stopContinuousSearch('Search stopped safely'); };
   const families = new Map();
-  app.snapshots.forEach(snapshot => { const familyId = snapshot.familyInfo?.id || snapshot.summary?.centroidFamilyId; if (!familyId) return; if (!families.has(familyId)) families.set(familyId, []); families.get(familyId).push(snapshot); });
+  app.snapshots.forEach(snapshot => { const familyId = snapshot.familyInfo?.id || snapshot.summary?.centroidFamilyId; if (!familyId || !snapshotCompatibleForSearch(snapshot)) return; if (!families.has(familyId)) families.set(familyId, []); families.get(familyId).push(snapshot); });
   const orderedFamilies = [...families.entries()].map(([family, snapshots]) => [family, orderedSnapshots(snapshots)]).filter(([, snapshots]) => snapshots.length).sort((a, b) => { const aMetric = familySortMetric(a[1]), bMetric = familySortMetric(b[1]); return aMetric.primary - bMetric.primary || aMetric.secondary - bMetric.secondary; });
   const familySeeds = Object.fromEntries(orderedFamilies.map(([family, snapshots]) => [family, snapshotMetrics(snapshots[0]).centroidSeed]));
   const steeringPass = app.searchStrategy === 'breadth'
