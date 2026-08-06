@@ -795,19 +795,18 @@ function snapshotFamilyInfo(snapshot) {
 }
 function snapshotFamilyId(snapshot) { return snapshot.familyInfo?.id || snapshot.summary?.centroidFamilyId || snapshotFamilyInfo(snapshot)?.id || null; }
 function indexSnapshotBatch(limit = SNAPSHOT_INDEX_BATCH) {
-  let scanned = 0, changed = false;
+  let scanned = 0, changed = false; const indexed = [];
   while (app.snapshotIndexCursor < app.snapshots.length && scanned < limit) {
     const snapshot = app.snapshots[app.snapshotIndexCursor++]; scanned += 1;
     if (snapshot.summary) continue;
     const metrics = snapshotMetrics(snapshot);
     if (!metrics) continue;
-    snapshot.summary = snapshotSummaryFromMetrics(metrics); snapshot.familyInfo = snapshot.summary.familyInfo; snapshot.directions = snapshot.summary.directions; snapshot.metrics = null;
+    snapshot.summary = snapshotSummaryFromMetrics(metrics); snapshot.familyInfo = snapshot.summary.familyInfo; snapshot.directions = snapshot.summary.directions; snapshot.metrics = null; indexed.push(snapshot);
     if (snapshot.placements !== app.placements) snapshot.placements = null;
     changed = true;
   }
   if (changed) {
-    for (const snapshot of app.snapshots) {
-      if (!snapshot.summary) continue;
+    for (const snapshot of indexed) {
       const stored = app.presetData.snapshots?.find(entry => entry.signature === snapshot.signature);
       if (stored && !stored.summary) stored.summary = snapshot.summary;
     }
