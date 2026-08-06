@@ -154,6 +154,7 @@ button { border: 0; font: inherit; cursor: pointer; }
 .board-wrap { grid-row: 2; position: relative; max-width: none; width: 100%; min-width: 0; min-height: 0; height: auto; margin: 10px auto 0; padding: 22px 18px 10px; display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--line); border-radius: 9px; background: rgba(255,255,255,.78); box-shadow: 0 17px 50px rgba(38,59,54,.06); }
 .board-meta { position: absolute; top: 10px; display: flex; align-items: center; gap: 7px; font-size: 8px; letter-spacing: .08em; }
 .board-meta-left { left: 13px; }
+.board-meta-progress { left: 50%; transform: translateX(-50%); color: #8c9b95; }
 .board-meta-right { right: 13px; gap: 6px; color: #a1ada9; }
 .board-meta strong { color: #647571; font-weight: 500; }
 .meta-separator { width: 1px; height: 9px; margin: 0 3px; background: #dce4df; }
