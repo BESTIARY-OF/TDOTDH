@@ -58,5 +58,20 @@
     };
   }
 
-  return { buildSchedule, entriesFor, normalizeWeight, targetForPass };
+  function targetsForRound(settings, knownFamilies, familySeeds, round = 0) {
+    const { schedule } = buildSchedule(settings, knownFamilies), currentRound = Number.isInteger(round) && round >= 0 ? round : 0;
+    return schedule.map(slot => {
+      const seed = familySeed(familySeeds, slot.familyId);
+      if (!seed) return null;
+      return {
+        familyId: slot.familyId,
+        seed,
+        threadIndex: slot.threadIndex,
+        round: currentRound,
+        searchSalt: `${slot.familyId}:thread-${slot.threadIndex}:round-${currentRound}`
+      };
+    }).filter(Boolean);
+  }
+
+  return { buildSchedule, entriesFor, normalizeWeight, targetForPass, targetsForRound };
 });

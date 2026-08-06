@@ -31,7 +31,7 @@ const ACTIVE_PRESET_STORAGE_KEY = 'tdotdh-bestiary-active-preset-v1';
 const PRESET_ID_PREFIX = 'SEDLEC-00Q_ISLAND-';
 const PRESET_NAME = 'The Opinionated Set';
 const PRESET_TRANSFORMS = ['fixed', 'rotate-90', 'rotate-180', 'rotate-270', 'flip-x', 'flip-y', 'flip-xy'];
-const app = { pieces: [], selectedId: 3, centroidId: 3, preset: null, presetData: null, presetStore: null, placements: null, snapshots: [], snapshotSignatures: new Set(), recentSnapshotSignatures: [], persistedSnapshotSignatures: new Set(), selectedFamily: null, arrangementPinned: false, arrangementDisplayLimit: 24, lastFamilySelections: new Map(), familySteering: new Map(), familySteeringPass: 0, positionPreferences: new Map(), positionLocks: new Map(), preferenceEnabled: false, preferenceMode: 'rank', familySort: 'best', arrangementSort: 'best', neighborBandFilter: null, searchHints: false, searchStrategy: 'balanced', neighborTarget: null, coastBias: 1, gravityBias: 1, inletBias: 1, sidebarMode: 'pieces', topView: 'solver', nodes: 0, totalNodes: 0, completedPasses: 0, lastPersistedNodes: 0, progressEstimate: 'banked lower bound', solving: false, continuous: false, pass: 0, catalogCount: 100, searchWorker: null, searchTimer: null, snapshotIndexCursor: 0, snapshotIndexTimer: null, snapshotBankLoading: false, snapshotBankPromise: null, snapshotBankWritePromise: Promise.resolve() };
+const app = { pieces: [], selectedId: 3, centroidId: 3, preset: null, presetData: null, presetStore: null, placements: null, snapshots: [], snapshotSignatures: new Set(), recentSnapshotSignatures: [], persistedSnapshotSignatures: new Set(), selectedFamily: null, arrangementPinned: false, arrangementDisplayLimit: 24, lastFamilySelections: new Map(), familySteering: new Map(), familySteeringPass: 0, positionPreferences: new Map(), positionLocks: new Map(), preferenceEnabled: false, preferenceMode: 'rank', familySort: 'best', arrangementSort: 'best', neighborBandFilter: null, searchHints: false, searchStrategy: 'balanced', neighborTarget: null, coastBias: 1, gravityBias: 1, inletBias: 1, sidebarMode: 'pieces', topView: 'solver', nodes: 0, totalNodes: 0, completedPasses: 0, lastPersistedNodes: 0, progressEstimate: 'banked lower bound', solving: false, continuous: false, pass: 0, catalogCount: 100, searchWorkers: [], searchWorker: null, searchTimer: null, snapshotIndexCursor: 0, snapshotIndexTimer: null, snapshotBankLoading: false, snapshotBankPromise: null, snapshotBankWritePromise: Promise.resolve() };
 const SNAPSHOT_STORAGE_KEY = 'tdotdh-bestiary-snapshots-v5';
 const COLOR_STORAGE_KEY = 'tdotdh-bestiary-piece-colors-v1';
 const POSITION_PREFERENCE_STORAGE_KEY = 'tdotdh-bestiary-position-preferences-v1';
@@ -170,7 +170,22 @@ function persistSnapshotBank() {
   const write = async () => {
     try {
       const db = await (app.snapshotBankPromise ||= openSnapshotBank());
-      await new Promise((resolve, reject) => { const tx = db.transaction(SNAPSHOT_BANK_STORE, 'readwrite'); tx.objectStore(SNAPSHOT_BANK_STORE).put({ presetId: app.preset.id, snapshots: snapshotBankEntries(), updatedAt: Date.now() }); tx.oncomplete = resolve; tx.onerror = () => reject(tx.error || new Error('Arrangement bank write failed')); });
+      await new Promise((resolve, reject) => {
+        const tx = db.transaction(SNAPSHOT_BANK_STORE, 'readwrite');
+        const store = tx.objectStore(SNAPSHOT_BANK_STORE);
+        const read = store.get(app.preset.id);
+        read.onsuccess = () => {
+          const merged = new Map((read.result?.snapshots || []).filter(entry => entry?.signature).map(entry => [entry.signature, entry]));
+          for (const entry of snapshotBankEntries()) {
+            const previous = merged.get(entry.signature);
+            merged.set(entry.signature, previous ? { signature: entry.signature, nodes: Math.max(Number(previous.nodes) || 0, Number(entry.nodes) || 0) } : entry);
+          }
+          store.put({ presetId: app.preset.id, snapshots: [...merged.values()], updatedAt: Date.now() });
+        };
+        read.onerror = () => reject(read.error || new Error('Arrangement bank could not be read'));
+        tx.oncomplete = resolve;
+        tx.onerror = () => reject(tx.error || new Error('Arrangement bank write failed'));
+      });
       app.presetData.snapshots = [];
       persistPresetStore();
     } catch (error) { console.warn('The arrangement bank could not be saved to IndexedDB.', error); }
@@ -183,11 +198,19 @@ async function restoreSnapshotBank() {
   try {
     const db = await (app.snapshotBankPromise ||= openSnapshotBank());
     const row = await new Promise((resolve, reject) => { const tx = db.transaction(SNAPSHOT_BANK_STORE, 'readonly'), request = tx.objectStore(SNAPSHOT_BANK_STORE).get(app.preset.id); request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error); });
+    const storedCount = row?.snapshots?.length || 0;
     const existing = new Set(app.snapshots.map(snapshot => snapshot.signature));
     for (const entry of row?.snapshots || []) if (entry?.signature && !existing.has(entry.signature)) { app.snapshots.push({ placements: null, signature: entry.signature, metrics: null, summary: null, familyInfo: null, directions: null, nodes: Number(entry.nodes) || 0 }); existing.add(entry.signature); }
     rebuildSnapshotSignatureIndex();
     if (!row && app.snapshots.length) await persistSnapshotBank();
-    else if (row) { app.presetData.snapshots = []; persistPresetStore(); localStorage.removeItem(SNAPSHOT_STORAGE_KEY); }
+    else if (row) {
+      // A legacy/localStorage bank may contain captures that were made after
+      // the last IndexedDB write. Persist the merged superset before removing
+      // that recovery copy, otherwise a reload can silently shrink the bank.
+      if (app.snapshots.length > storedCount) await persistSnapshotBank();
+      else { app.presetData.snapshots = []; persistPresetStore(); }
+      localStorage.removeItem(SNAPSHOT_STORAGE_KEY);
+    }
     app.snapshotIndexCursor = app.snapshots.findIndex(snapshot => !snapshot.summary); if (app.snapshotIndexCursor < 0) app.snapshotIndexCursor = app.snapshots.length;
     indexSnapshotBatch(); scheduleSnapshotIndexing(); renderSnapshots();
   } catch (error) { console.warn('The arrangement bank could not be restored from IndexedDB.', error); }
@@ -571,7 +594,7 @@ function restorePositionLocks() {
     if (!saved || typeof saved !== 'object') return;
     Object.entries(saved).forEach(([pieceId, lock]) => {
       const id = Number(pieceId);
-      if (activePieceIds().includes(id) && id !== activeCentroidId() && lock && Number.isFinite(Number(lock.dx)) && Number.isFinite(Number(lock.dy))) app.positionLocks.set(id, { dx: Number(lock.dx), dy: Number(lock.dy) });
+      if (activePieceIds().includes(id) && id !== activeCentroidId() && lock && Number.isFinite(Number(lock.dx)) && Number.isFinite(Number(lock.dy))) app.positionLocks.set(id, { dx: Number(lock.dx), dy: Number(lock.dy), ...(lock.familyId ? { familyId: lock.familyId } : {}), ...(lock.geometryFingerprint ? { geometryFingerprint: lock.geometryFingerprint } : {}) });
     });
   } catch (error) {
     console.warn('The exact placement locks could not be restored.', error);
@@ -585,6 +608,27 @@ function positionLocksForTarget(target) {
   if (!target?.familyId) return all;
   const currentFingerprint = typeof activePieceGeometryFingerprint === 'function' ? activePieceGeometryFingerprint() : null;
   return Object.fromEntries([...app.positionLocks.entries()].filter(([, lock]) => lock?.familyId === target.familyId && (!lock.geometryFingerprint || lock.geometryFingerprint === currentFingerprint)));
+}
+function geometryFingerprint(cellsById) {
+  return [...cellsById].sort((a, b) => a.id - b.id).map(({ id, cells }) => `${id}:${normalize(cells).map(cell => `${cell.x},${cell.y}`).join(';')}`).join('|');
+}
+function activePieceGeometryFingerprint() {
+  return geometryFingerprint(app.pieces.map(piece => ({ id: piece.id, cells: applyLock(piece) })));
+}
+function placementGeometryFingerprint(placements) {
+  return geometryFingerprint((placements || []).map(placement => ({ id: placement.id, cells: placement.cells || [] })));
+}
+function validateSnapshotGeometry(snapshot) {
+  if (!snapshot?.placements) return { compatible: false, code: 'not-hydrated', fingerprint: null };
+  const expected = activePieceGeometryFingerprint(), actual = placementGeometryFingerprint(snapshot.placements), compatible = actual === expected;
+  snapshot.geometryFingerprint = actual;
+  if (snapshot.summary) snapshot.summary = { ...snapshot.summary, geometryFingerprint: actual, geometryCompatible: compatible };
+  snapshot.incompatible = compatible ? null : { code: 'piece-geometry-mismatch', fingerprint: actual };
+  return { compatible, code: compatible ? null : 'piece-geometry-mismatch', fingerprint: actual };
+}
+function snapshotCompatibleForSearch(snapshot) {
+  if (!snapshotMetrics(snapshot)) return false;
+  return validateSnapshotGeometry(snapshot).compatible;
 }
 function placementOrigin(placement) {
   if (!placement?.cells?.length) return null;
@@ -816,11 +860,11 @@ function seedPreviewData(metrics) {
   const minY = Math.min(...visibleCells.map(cell => cell.y)), maxY = Math.max(...visibleCells.map(cell => cell.y));
   return { width: maxX - minX + 1, height: maxY - minY + 1, cells: visibleCells.map(cell => ({ id: metrics.map.get(key(cell.x, cell.y)), x: cell.x - minX, y: cell.y - minY })) };
 }
-function snapshotSummaryFromMetrics(metrics) {
+function snapshotSummaryFromMetrics(metrics, placements = null) {
   if (!metrics) return null;
   const directions = {};
   activePieceIds().filter(id => id !== activeCentroidId()).forEach(id => { directions[id] = pieceDirections(metrics, id); });
-  return { version: SNAPSHOT_INDEX_VERSION, familyInfo: { family: metrics.centroidFamily, seed: metrics.centroidSeed, id: metrics.centroidFamilyId, neighborCount: metrics.centroidNeighborCount }, width: metrics.width, height: metrics.height, area: metrics.area, perimeter: metrics.perimeter, density: metrics.density, enclosure: metrics.enclosure, centroidCoast: metrics.centroidCoast, centroidEdgeCoast: metrics.centroidEdgeCoast, centroidCornerCoast: metrics.centroidCornerCoast, centroidFamily: metrics.centroidFamily, centroidFamilyId: metrics.centroidFamilyId, centroidSeed: metrics.centroidSeed, centroidNeighborCount: metrics.centroidNeighborCount, centerSquareDistance: metrics.centerSquareDistance, centroidSquareOffset: metrics.centroidSquareOffset, centerOffset: metrics.centerOffset, radialVariance: metrics.radialVariance, gravityVariance: metrics.gravityVariance, gravityOffset: metrics.gravityOffset, gravityTension: metrics.gravityTension, coastMean: metrics.coastMean, score: metrics.score, inletCells: metrics.inletCells, inletEdges: metrics.inletEdges, peninsulaDepth: metrics.peninsulaDepth, nestedPeninsulaDepth: metrics.nestedPeninsulaDepth, terminalChains: metrics.terminalChains, inletRisk: metrics.inletRisk, directions, seedPreview: seedPreviewData(metrics) };
+  return { version: SNAPSHOT_INDEX_VERSION, familyInfo: { family: metrics.centroidFamily, seed: metrics.centroidSeed, id: metrics.centroidFamilyId, neighborCount: metrics.centroidNeighborCount }, width: metrics.width, height: metrics.height, area: metrics.area, perimeter: metrics.perimeter, density: metrics.density, enclosure: metrics.enclosure, centroidCoast: metrics.centroidCoast, centroidEdgeCoast: metrics.centroidEdgeCoast, centroidCornerCoast: metrics.centroidCornerCoast, centroidFamily: metrics.centroidFamily, centroidFamilyId: metrics.centroidFamilyId, centroidSeed: metrics.centroidSeed, centroidNeighborCount: metrics.centroidNeighborCount, centerSquareDistance: metrics.centerSquareDistance, centroidSquareOffset: metrics.centroidSquareOffset, centerOffset: metrics.centerOffset, radialVariance: metrics.radialVariance, gravityVariance: metrics.gravityVariance, gravityOffset: metrics.gravityOffset, gravityTension: metrics.gravityTension, coastMean: metrics.coastMean, score: metrics.score, inletCells: metrics.inletCells, inletEdges: metrics.inletEdges, peninsulaDepth: metrics.peninsulaDepth, nestedPeninsulaDepth: metrics.nestedPeninsulaDepth, terminalChains: metrics.terminalChains, inletRisk: metrics.inletRisk, directions, seedPreview: seedPreviewData(metrics), ...(placements ? { geometryFingerprint: placementGeometryFingerprint(placements), geometryCompatible: true } : {}) };
 }
 function hydrateSnapshot(snapshot) {
   if (snapshot.placements) return true;
@@ -836,14 +880,14 @@ function snapshotMetrics(snapshot) {
   if (!snapshot.metrics) {
     if (!hydrateSnapshot(snapshot)) return null;
     snapshot.metrics = fieldMetrics(snapshot.placements);
-    if (snapshot.metrics && !snapshot.summary) snapshot.summary = snapshotSummaryFromMetrics(snapshot.metrics);
+    if (snapshot.metrics && !snapshot.summary) snapshot.summary = snapshotSummaryFromMetrics(snapshot.metrics, snapshot.placements);
     if (snapshot.metrics) snapshot.familyInfo = snapshot.summary?.familyInfo || centroidSeedInfo(snapshot.placements);
   }
   return snapshot.metrics;
 }
 function snapshotSummary(snapshot) {
   if (snapshot.summary) return snapshot.summary;
-  if (snapshot.metrics) return snapshot.summary = snapshotSummaryFromMetrics(snapshot.metrics);
+  if (snapshot.metrics) return snapshot.summary = snapshotSummaryFromMetrics(snapshot.metrics, snapshot.placements);
   const metrics = snapshotMetrics(snapshot);
   return metrics ? snapshot.summary : null;
 }
@@ -860,7 +904,7 @@ function indexSnapshotBatch(limit = SNAPSHOT_INDEX_BATCH) {
     if (snapshot.summary) continue;
     const metrics = snapshotMetrics(snapshot);
     if (!metrics) continue;
-    snapshot.summary = snapshotSummaryFromMetrics(metrics); snapshot.familyInfo = snapshot.summary.familyInfo; snapshot.directions = snapshot.summary.directions; snapshot.metrics = null; indexed.push(snapshot);
+    snapshot.summary = snapshotSummaryFromMetrics(metrics, snapshot.placements); snapshot.familyInfo = snapshot.summary.familyInfo; snapshot.directions = snapshot.summary.directions; snapshot.metrics = null; indexed.push(snapshot);
     if (snapshot.placements !== app.placements) snapshot.placements = null;
     changed = true;
   }
@@ -935,7 +979,7 @@ function addSnapshot(placements, nodes = 0) {
   if (app.snapshotSignatures.has(signature)) return false;
   const metrics = fieldMetrics(placements);
   if (!metrics || metrics.holes !== 0 || metrics.centroidEdgeCoast) return false;
-  const summary = snapshotSummaryFromMetrics(metrics);
+  const summary = snapshotSummaryFromMetrics(metrics, placements);
   app.snapshots.push({ placements, signature, metrics, summary, familyInfo: summary.familyInfo, directions: summary.directions, nodes });
   registerSnapshotSignature(signature);
   // Hydrated bank entries intentionally keep only their compact summary;
@@ -1290,29 +1334,44 @@ function setSearchButton(paused = false) {
 }
 function stopContinuousSearch(message = 'Auto-search paused') {
   app.continuous = false; if (app.searchTimer) clearTimeout(app.searchTimer); app.searchTimer = null;
-  if (app.searchWorker) app.searchWorker.terminate(); app.searchWorker = null; app.solving = false;
+  for (const worker of app.searchWorkers) worker.terminate(); if (app.searchWorker && !app.searchWorkers.includes(app.searchWorker)) app.searchWorker.terminate(); app.searchWorkers = []; app.searchWorker = null; app.solving = false;
   app.totalNodes = Math.max(app.totalNodes, app.nodes); persistSearchProgress(true);
   const button = document.querySelector('#solveButton'); button.disabled = false; button.innerHTML = '<span class="spark">✦</span> Find a new arrangement'; document.querySelector('#searchStatus').textContent = message; if (app.placements) renderBoard(); toast(`${message} · ${app.snapshots.length} unique arrangement${app.snapshots.length === 1 ? '' : 's'}`);
 }
 function launchSearchPass() {
   if (!app.continuous) return;
   app.solving = true; const button = document.querySelector('#solveButton'); setSearchButton(); showSearchBoard(); document.querySelector('#searchStatus').textContent = 'Search active · growing candidates'; document.querySelector('#searchProgress')?.replaceChildren(`Pass ${app.pass + 1} · starting`);
-  const worker = new Worker('search-worker.js?v=20260803-search20'); app.searchWorker = worker; const startingNodes = app.totalNodes;
-  worker.onmessage = event => { const data = event.data; if (data.type === 'progress') { app.nodes = startingNodes + data.nodes; if (app.nodes - app.lastPersistedNodes >= 5000) { app.totalNodes = app.nodes; persistSearchProgress(true); } updateSearchTelemetry(); document.querySelector('#searchProgress')?.replaceChildren(`Pass ${app.pass + 1} · layer ${data.depth} / 14`); const depth = document.querySelector('#searchDepth'), beam = document.querySelector('#searchBeam'), bar = document.querySelector('#searchBarFill'); if (depth) depth.textContent = `Pass ${app.pass + 1} · layer ${data.depth} / 14`; if (beam) beam.textContent = `${data.beam} candidate fields · ${data.families || 0} centroid seed families · ${data.nodes.toLocaleString()} placements checked`; if (bar) bar.style.width = `${Math.min(100, (data.depth / 14) * 100)}%`; } else if (data.type === 'done') { worker.terminate(); app.searchWorker = null; app.solving = false; app.pass++; app.completedPasses++; app.totalNodes = startingNodes + (data.nodes || 0); app.nodes = app.totalNodes; persistSearchProgress(true); updateSearchTelemetry(); if (data.placements) { const added = addSnapshot(data.placements, data.nodes); document.querySelector('#searchStatus').textContent = added ? `Arrangement ${String(app.snapshots.length).padStart(2, '0')} captured` : 'Duplicate cover skipped'; if (added) toast(`Arrangement ${String(app.snapshots.length).padStart(2, '0')} captured and ranked`); } else document.querySelector('#searchStatus').textContent = 'Pass complete · continuing search'; document.querySelector('#searchProgress')?.replaceChildren(`Pass ${app.pass} complete · ${app.totalNodes.toLocaleString()} nodes`); if (app.continuous) app.searchTimer = setTimeout(launchSearchPass, 80); } };
-  worker.onerror = () => { worker.terminate(); app.searchWorker = null; app.solving = false; if (app.continuous) { document.querySelector('#searchStatus').textContent = 'Worker restarted safely'; document.querySelector('#searchProgress')?.replaceChildren(`Pass ${app.pass + 1} will retry`); app.searchTimer = setTimeout(launchSearchPass, 120); } else stopContinuousSearch('Search stopped safely'); };
   const families = new Map();
-  app.snapshots.forEach(snapshot => { const familyId = snapshot.familyInfo?.id || snapshot.summary?.centroidFamilyId; if (!familyId) return; if (!families.has(familyId)) families.set(familyId, []); families.get(familyId).push(snapshot); });
+  app.snapshots.forEach(snapshot => { const familyId = snapshot.familyInfo?.id || snapshot.summary?.centroidFamilyId; if (!familyId || !snapshotCompatibleForSearch(snapshot)) return; if (!families.has(familyId)) families.set(familyId, []); families.get(familyId).push(snapshot); });
   const orderedFamilies = [...families.entries()].map(([family, snapshots]) => [family, orderedSnapshots(snapshots)]).filter(([, snapshots]) => snapshots.length).sort((a, b) => { const aMetric = familySortMetric(a[1]), bMetric = familySortMetric(b[1]); return aMetric.primary - bMetric.primary || aMetric.secondary - bMetric.secondary; });
   const familySeeds = Object.fromEntries(orderedFamilies.map(([family, snapshots]) => [family, snapshotMetrics(snapshots[0]).centroidSeed]));
-  const steeringPass = app.searchStrategy === 'breadth'
-    ? { target: null, nextPass: app.familySteeringPass }
-    : TDOTDHFamilySteering.targetForPass(app.familySteering, orderedFamilies.map(([family]) => family), familySeeds, app.familySteeringPass);
-  app.familySteeringPass = steeringPass.nextPass;
-  const target = steeringPass.target, knownCentroidFamilies = [...families.keys()];
-  worker.postMessage({ pieces: app.pieces, centroidId: activeCentroidId(), knownCentroidFamilies, knownSignatures: workerKnownSignatures(), searchHints: app.searchHints, searchStrategy: app.searchStrategy, targetNeighborCount: app.neighborTarget, targetFamily: target?.familyId || null, targetSeed: target?.seed || null, searchSalt: target?.searchSalt || `open:pass-${app.pass}`, rootChoice: target?.threadIndex || 0, positionPreferences: Object.fromEntries(configuredPreferences().map(preference => [preference.pieceId, preference.direction])), positionLocks: positionLocksForTarget(target), coastBias: app.coastBias, gravityBias: app.gravityBias, inletBias: app.inletBias });
+  const targets = app.searchStrategy === 'breadth' ? [null] : TDOTDHFamilySteering.targetsForRound(app.familySteering, orderedFamilies.map(([family]) => family), familySeeds, app.familySteeringPass);
+  app.familySteeringPass += 1;
+  if (!targets.length) {
+    app.solving = false; document.querySelector('#searchStatus').textContent = 'No compatible selected family seed'; document.querySelector('#searchProgress')?.replaceChildren(`Pass ${app.pass + 1} waiting for a target`);
+    if (app.continuous) app.searchTimer = setTimeout(launchSearchPass, 120);
+    return;
+  }
+  const knownCentroidFamilies = [...families.keys()], knownSignatures = workerKnownSignatures(), startingNodes = app.totalNodes, jobs = [];
+  const finishRound = () => {
+    if (jobs.some(job => !job.done)) return;
+    app.searchWorkers = []; app.searchWorker = null; app.solving = false; app.pass += 1; app.completedPasses += 1;
+    const roundNodes = jobs.reduce((sum, job) => sum + job.nodes, 0); app.totalNodes = startingNodes + roundNodes; app.nodes = app.totalNodes; persistSearchProgress(true); updateSearchTelemetry();
+    let captured = 0;
+    for (const job of jobs) if (job.placements && addSnapshot(job.placements, job.nodes)) { captured += 1; toast(`Arrangement ${String(app.snapshots.length).padStart(2, '0')} captured and ranked`); }
+    document.querySelector('#searchStatus').textContent = captured ? `${captured} arrangement${captured === 1 ? '' : 's'} captured · round complete` : 'Round finished · continuing search'; document.querySelector('#searchProgress')?.replaceChildren(`Pass ${app.pass} complete · ${app.totalNodes.toLocaleString()} nodes`);
+    if (app.continuous) app.searchTimer = setTimeout(launchSearchPass, 80);
+  };
+  for (const target of targets) {
+    const worker = new Worker('search-worker.js?v=20260803-search20'), job = { worker, target, nodes: 0, placements: null, done: false };
+    jobs.push(job); app.searchWorkers.push(worker);
+    worker.onmessage = event => { const data = event.data; if (data.type === 'progress') { job.nodes = data.nodes || 0; app.nodes = startingNodes + jobs.reduce((sum, item) => sum + item.nodes, 0); if (app.nodes - app.lastPersistedNodes >= 5000) { app.totalNodes = app.nodes; persistSearchProgress(true); } updateSearchTelemetry(); document.querySelector('#searchStatus').textContent = `Exploring ${jobs.length} pathfinders · depth ${data.depth} / 14`; document.querySelector('#searchProgress')?.replaceChildren(`Pass ${app.pass + 1} · ${jobs.length} pathfinders · layer ${data.depth} / 14`); const depth = document.querySelector('#searchDepth'), beam = document.querySelector('#searchBeam'), bar = document.querySelector('#searchBarFill'); if (depth) depth.textContent = `Current round · layer ${data.depth} / 14`; if (beam) beam.textContent = `${data.beam} candidate fields · ${data.families || 0} centroid seed families · ${data.nodes.toLocaleString()} placements checked`; if (bar) bar.style.width = `${Math.min(100, (data.depth / 14) * 100)}%`; } else if (data.type === 'done' && !job.done) { job.done = true; job.nodes = data.nodes || job.nodes; job.placements = data.placements || null; worker.terminate(); finishRound(); } };
+    worker.onerror = () => { if (job.done) return; job.done = true; worker.terminate(); document.querySelector('#searchStatus').textContent = 'A pathfinder restarted safely'; finishRound(); };
+    worker.postMessage({ pieces: app.pieces, centroidId: activeCentroidId(), knownCentroidFamilies, knownSignatures, searchHints: app.searchHints, searchStrategy: app.searchStrategy, targetNeighborCount: app.neighborTarget, targetFamily: target?.familyId || null, targetSeed: target?.seed || null, searchSalt: target?.searchSalt || `open:round-${app.pass}`, rootChoice: target?.threadIndex || 0, positionPreferences: Object.fromEntries(configuredPreferences().map(preference => [preference.pieceId, preference.direction])), positionLocks: positionLocksForTarget(target), coastBias: app.coastBias, gravityBias: app.gravityBias, inletBias: app.inletBias });
+  }
 }
 function solve() { if (app.snapshotBankLoading) { toast('Arrangement bank is still loading'); return; } if (app.continuous) { stopContinuousSearch(); return; } app.continuous = true; app.pass = 0; app.familySteeringPass = 0; setSearchButton(); document.querySelector('#searchStatus').textContent = 'Growing connected candidates'; showSearchBoard(); launchSearchPass(); }
-function resetApp() { if (app.searchWorker) app.searchWorker.terminate(); if (app.searchTimer) clearTimeout(app.searchTimer); app.searchWorker = null; app.searchTimer = null; app.solving = false; app.continuous = false; app.sidebarMode = 'pieces'; app.selectedFamily = null; app.arrangementPinned = false; if (app.snapshots[0]) { hydrateSnapshot(app.snapshots[0]); app.placements = app.snapshots[0].placements; } else app.placements = null; app.nodes = app.totalNodes; app.pass = 0; document.querySelector('#solveButton').disabled = false; document.querySelector('#solveButton').innerHTML = '<span class="spark">✦</span> Find a new arrangement'; document.querySelector('#searchStatus').textContent = app.snapshots.length ? `Ready to search · ${app.snapshots.length} banked` : 'Ready to search'; document.querySelector('#arrangementLabel').innerHTML = 'Variable field <span class="divider">/</span> source-locked'; document.querySelector('#stageTitle').textContent = 'Search the open field.'; document.querySelector('#stageSubtitle').textContent = `No rectangle is prescribed. Find a dense connected packing with zero internal holes and #${String(activeCentroidId()).padStart(2, '0')} away from every coast.`; renderBoard(); renderSnapshots(); renderSidebarMode(); if (app.placements) updateArrangementSummary(snapshotMetrics(app.snapshots[0])); persistUrlState(); }
+function resetApp() { for (const worker of app.searchWorkers) worker.terminate(); if (app.searchWorker && !app.searchWorkers.includes(app.searchWorker)) app.searchWorker.terminate(); if (app.searchTimer) clearTimeout(app.searchTimer); app.searchWorkers = []; app.searchWorker = null; app.searchTimer = null; app.solving = false; app.continuous = false; app.sidebarMode = 'pieces'; app.selectedFamily = null; app.arrangementPinned = false; if (app.snapshots[0]) { hydrateSnapshot(app.snapshots[0]); app.placements = app.snapshots[0].placements; } else app.placements = null; app.nodes = app.totalNodes; app.pass = 0; document.querySelector('#solveButton').disabled = false; document.querySelector('#solveButton').innerHTML = '<span class="spark">✦</span> Find a new arrangement'; document.querySelector('#searchStatus').textContent = app.snapshots.length ? `Ready to search · ${app.snapshots.length} banked` : 'Ready to search'; document.querySelector('#searchProgress')?.replaceChildren('Pass 0 · idle'); document.querySelector('#arrangementLabel').innerHTML = 'Variable field <span class="divider">/</span> source-locked'; document.querySelector('#stageTitle').textContent = 'Search the open field.'; document.querySelector('#stageSubtitle').textContent = `No rectangle is prescribed. Find a dense connected packing with zero internal holes and #${String(activeCentroidId()).padStart(2, '0')} away from every coast.`; renderBoard(); renderSnapshots(); renderSidebarMode(); if (app.placements) updateArrangementSummary(snapshotMetrics(app.snapshots[0])); persistUrlState(); }
 
 initializePresetState(); restoreSearchSettings(); app.pieces = createPieces(); restorePositionPreferences(); restorePositionLocks(); restoreFamilySteering(); restoreSnapshots(); restoreSearchProgress(); if (app.snapshots[0]) { hydrateSnapshot(app.snapshots[0]); app.placements = app.snapshots[0].placements; } restoreUrlState(); renderPresetIdentity(); renderPieceList(); renderBoard(); renderInspector(); renderSnapshots(); renderSidebarMode(); if (app.placements) updateArrangementSummary(snapshotMetrics(app.snapshots.find(snapshot => snapshot.placements === app.placements) || app.snapshots[0])); setTopView(urlState().view || app.topView || 'solver');
 document.querySelector('#solveButton').addEventListener('click', solve);
