@@ -155,6 +155,9 @@ function targetSeedProgress(seed, targetSeed) {
   const targetParts = new Set(targetSeed.split('|'));
   return seed.split('|').filter(part => targetParts.has(part)).length;
 }
+function targetAllowsCandidate(targetFamily, targetSeed, candidateSeed) {
+  return !targetFamily || !targetSeed || candidateSeed === 'none' || targetSeedCompatible(candidateSeed, targetSeed);
+}
 function compareResultRanks(a, b) {
   for (let index = 0; index < a.length; index++) if (a[index] !== b[index]) return a[index] - b[index];
   return 0;
@@ -307,7 +310,7 @@ function search(pieces, knownCentroidFamilies = [], options = {}) {
         const nextBounds = { minX: Math.min(state.bounds.minX, ...candidate.cells.map(c => c.x)), maxX: Math.max(state.bounds.maxX, ...candidate.cells.map(c => c.x)), minY: Math.min(state.bounds.minY, ...candidate.cells.map(c => c.y)), maxY: Math.max(state.bounds.maxY, ...candidate.cells.map(c => c.y)) };
         const contact = candidate.cells.reduce((n, c) => n + adjacent(c).filter(a => state.field.has(key(a.x, a.y))).length, 0), centroidContact = candidate.cells.reduce((n, c) => n + adjacent8(c).filter(a => seedSet.has(key(a.x, a.y))).length, 0), ringCoverage = candidate.cells.reduce((n, c) => n + (centroidRing.has(key(c.x, c.y)) ? 1 : 0), 0), openCentroid = [...centroidRing].filter(ringKey => !state.field.has(ringKey) && !candidate.cells.some(c => key(c.x, c.y) === ringKey)).length;
         nodes++;
-        const candidatePlacements = [...state.placements, candidate], candidateMetrics = fieldMetrics(candidatePlacements, centroidId), candidateFamilyTarget = !targetFamily || !targetSeed || candidateMetrics.centroidSeed === 'none' || targetSeedCompatible(candidateMetrics.centroidSeed, targetSeed);
+        const candidatePlacements = [...state.placements, candidate], candidateMetrics = fieldMetrics(candidatePlacements, centroidId), candidateFamilyTarget = targetAllowsCandidate(targetFamily, targetSeed, candidateMetrics.centroidSeed);
         if (targetFamily && !candidateFamilyTarget) return null;
         const targetProgress = targetFamily ? targetSeedProgress(candidateMetrics.centroidSeed, targetSeed) : 0, familyIsNew = !knownFamilies.has(candidateMetrics.centroidFamilyId), hint = searchHints && positionPreferences[piece.id] ? pieceDirections(candidatePlacements, piece.id, centroidId).includes(positionPreferences[piece.id]) : false, hintMatches = (state.hintMatches || 0) + (hint ? 1 : 0);
         const targetBonus = targetFamily ? -320 * targetProgress : 0;
@@ -360,13 +363,13 @@ function search(pieces, knownCentroidFamilies = [], options = {}) {
     if (metrics.area === pieceCount * AREA && metrics.holes === 0 && !metrics.centroidEdgeCoast && connected(state.field) && !knownSignatures.has(arrangementSignature(state.placements))) {
       const result = { type: 'done', placements: state.placements, metrics: { width: metrics.width, height: metrics.height, area: metrics.area, holes: metrics.holes, centroidCoast: metrics.centroidCoast, centroidEdgeCoast: metrics.centroidEdgeCoast, centroidCornerCoast: metrics.centroidCornerCoast, enclosure: metrics.enclosure, centroidFamily: metrics.centroidFamily, centroidFamilyId: metrics.centroidFamilyId, centroidSeed: metrics.centroidSeed, centroidNeighborCount: metrics.centroidNeighborCount, perimeter: metrics.perimeter, density: metrics.density, centerOffset: metrics.centerOffset, centroidSquareOffset: metrics.centroidSquareOffset, centerSquareDistance: metrics.centerSquareDistance, radialVariance: metrics.radialVariance, gravityVariance: metrics.gravityVariance, gravityOffset: metrics.gravityOffset, gravityTension: metrics.gravityTension, inletCells: metrics.inletCells, inletEdges: metrics.inletEdges, inletRisk: metrics.inletRisk, peninsulaDepth: metrics.peninsulaDepth, nestedPeninsulaDepth: metrics.nestedPeninsulaDepth, terminalChains: metrics.terminalChains, score: metrics.score }, nodes };
       if (targetFamily && metrics.centroidFamilyId === targetFamily && !metrics.centroidCornerCoast && (targetNeighborCount == null || metrics.centroidNeighborCount === targetNeighborCount)) return result;
-      if (!metrics.centroidCornerCoast) {
+      if ((!targetFamily || metrics.centroidFamilyId === targetFamily) && !metrics.centroidCornerCoast) {
         if (!searchHints && targetNeighborCount == null) return result;
         const hintMatches = Object.entries(positionPreferences).reduce((count, [pieceId, direction]) => count + (pieceDirections(state.placements, Number(pieceId), centroidId).includes(direction) ? 1 : 0), 0);
         const familyIsNew = !knownFamilies.has(metrics.centroidFamilyId), neighborMatch = targetNeighborCount == null || metrics.centroidNeighborCount === targetNeighborCount, rank = [neighborMatch ? 0 : 1, preferNewFamily ? (familyIsNew ? 0 : 1) : 0, -hintMatches, searchQualityScore(metrics, quality)], bestRank = bestHintResult ? [bestHintResult.neighborMatch ? 0 : 1, preferNewFamily ? (bestHintResult.familyIsNew ? 0 : 1) : 0, -(bestHintResult.hintMatches || 0), searchQualityScore(bestHintResult.metrics, quality)] : null;
         if (!bestHintResult || compareResultRanks(rank, bestRank) < 0) bestHintResult = { ...result, hintMatches, neighborMatch, familyIsNew };
       }
-      if (!fallback) fallback = result;
+      if ((!targetFamily || metrics.centroidFamilyId === targetFamily) && !fallback) fallback = result;
     }
   }
   }

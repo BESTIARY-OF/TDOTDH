@@ -691,6 +691,41 @@ function persistSearchProgress(exact = false) {
     app.lastPersistedNodes = app.totalNodes;
   } catch (error) { console.warn('The search progress could not be saved.', error); }
 }
+function familySteeringEntries(orderedFamilies = []) {
+  const known = new Set(orderedFamilies.map(([family]) => family));
+  return [...app.familySteering.entries()].filter(([familyId, setting]) => known.has(familyId) && setting.enabled).map(([familyId, setting]) => ({ familyId, weight: Math.min(5, Math.max(.1, Number(setting.weight) || 1)), threads: Math.max(1, Math.round(Math.min(5, Math.max(.1, Number(setting.weight) || 1)))) }));
+}
+function geometryFingerprint(cellsById) {
+  return [...cellsById].sort((a, b) => a.id - b.id).map(({ id, cells }) => `${id}:${normalize(cells).map(cell => `${cell.x},${cell.y}`).join(';')}`).join('|');
+}
+function activePieceGeometryFingerprint() {
+  return geometryFingerprint(app.pieces.map(piece => ({ id: piece.id, cells: applyLock(piece) })));
+}
+function placementGeometryFingerprint(placements) {
+  return geometryFingerprint((placements || []).map(placement => ({ id: placement.id, cells: placement.cells || [] })));
+}
+function validateSnapshotGeometry(snapshot) {
+  if (!snapshot?.placements) return { compatible: false, code: 'not-hydrated', fingerprint: null };
+  const expected = activePieceGeometryFingerprint(), actual = placementGeometryFingerprint(snapshot.placements), compatible = actual === expected;
+  snapshot.geometryFingerprint = actual;
+  if (snapshot.summary) snapshot.summary = { ...snapshot.summary, geometryFingerprint: actual, geometryCompatible: compatible };
+  snapshot.incompatible = compatible ? null : { code: 'piece-geometry-mismatch', fingerprint: actual };
+  return { compatible, code: compatible ? null : 'piece-geometry-mismatch', fingerprint: actual };
+}
+function snapshotCompatibleForSearch(snapshot) {
+  if (!snapshotMetrics(snapshot)) return false;
+  return validateSnapshotGeometry(snapshot).compatible;
+}
+function nextFamilySteeringTarget(orderedFamilies) {
+  const entries = familySteeringEntries(orderedFamilies), schedule = [];
+  entries.forEach(entry => { for (let index = 0; index < entry.threads; index++) schedule.push({ familyId: entry.familyId, threadIndex: index }); });
+  if (!schedule.length) return null;
+  const scheduleIndex = app.familySteeringPass % schedule.length, round = Math.floor(app.familySteeringPass / schedule.length), slot = schedule[scheduleIndex]; app.familySteeringPass += 1;
+  const familyId = slot.familyId;
+  const familySnapshots = app.snapshots.filter(item => snapshotMetrics(item)?.centroidFamilyId === familyId);
+  const compatibleSnapshot = familySnapshots.find(snapshotCompatibleForSearch);
+  return familySnapshots.length ? { familyId, seed: compatibleSnapshot ? snapshotMetrics(compatibleSnapshot).centroidSeed : null, threadIndex: slot.threadIndex, round, searchSalt: `${familyId}:thread-${slot.threadIndex}:round-${round}` } : null;
+}
 function defaultPieceColor(id) { return COLORS[activePieceIds().indexOf(id)] || '#9aafcc'; }
 function createPieces() {
   const savedColors = savedPieceColors();
