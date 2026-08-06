@@ -126,11 +126,27 @@ function persistPresetStore() {
   if (!app.presetStore || !app.preset?.id) return false;
   app.presetStore.activeId = app.preset.id;
   app.presetStore.presets[app.preset.id] = app.presetData;
+  const serialized = JSON.stringify(app.presetStore);
   try {
-    localStorage.setItem(PRESET_STORAGE_KEY, JSON.stringify(app.presetStore));
+    localStorage.setItem(PRESET_STORAGE_KEY, serialized);
     localStorage.setItem(ACTIVE_PRESET_STORAGE_KEY, app.preset.id);
     return true;
   } catch (error) {
+    // Older builds kept a second, often much larger, full-placement bank in
+    // SNAPSHOT_STORAGE_KEY. Remove that redundant copy before retrying the
+    // compact preset store; otherwise a valid new arrangement can exist only
+    // in memory and disappear on the next reload.
+    if (error?.name === 'QuotaExceededError' || error?.code === 22 || error?.code === 1014) {
+      try {
+        localStorage.removeItem(SNAPSHOT_STORAGE_KEY);
+        localStorage.setItem(PRESET_STORAGE_KEY, serialized);
+        localStorage.setItem(ACTIVE_PRESET_STORAGE_KEY, app.preset.id);
+        return true;
+      } catch (retryError) {
+        console.warn('The preset bank could not be saved after removing its redundant legacy copy.', retryError);
+        return false;
+      }
+    }
     console.warn('The preset bank could not be saved.', error);
     return false;
   }
@@ -522,6 +538,12 @@ function restorePositionLocks() {
 function persistPositionLocks() {
   try { const value = Object.fromEntries(app.positionLocks.entries()); app.presetData.positionLocks = value; persistPresetStore(); localStorage.setItem(POSITION_LOCK_STORAGE_KEY, JSON.stringify(value)); } catch (error) { console.warn('The exact placement locks could not be saved.', error); }
 }
+function positionLocksForTarget(target) {
+  const all = Object.fromEntries(app.positionLocks.entries());
+  if (!target?.familyId) return all;
+  const currentFingerprint = typeof activePieceGeometryFingerprint === 'function' ? activePieceGeometryFingerprint() : null;
+  return Object.fromEntries([...app.positionLocks.entries()].filter(([, lock]) => lock?.familyId === target.familyId && (!lock.geometryFingerprint || lock.geometryFingerprint === currentFingerprint)));
+}
 function placementOrigin(placement) {
   if (!placement?.cells?.length) return null;
   return { x: Math.min(...placement.cells.map(cell => cell.x)), y: Math.min(...placement.cells.map(cell => cell.y)) };
@@ -660,7 +682,7 @@ function renderPlacementPreference(piece) {
   root.querySelector('[data-lock-action="save"]')?.addEventListener('click', () => {
     const lock = currentPositionLock(piece.id);
     if (!lock) return;
-    app.positionLocks.set(piece.id, lock);
+    app.positionLocks.set(piece.id, { ...lock, familyId: app.selectedFamily || fieldMetrics(app.placements).centroidFamilyId, geometryFingerprint: activePieceGeometryFingerprint() });
     persistPositionLocks();
     renderPieceList();
     renderInspector();
@@ -1244,10 +1266,10 @@ function stopContinuousSearch(message = 'Auto-search paused') {
 }
 function launchSearchPass() {
   if (!app.continuous) return;
-  app.solving = true; const button = document.querySelector('#solveButton'); setSearchButton(); showSearchBoard(); document.querySelector('#searchStatus').textContent = `Growing candidates · pass ${app.pass + 1}`;
+  app.solving = true; const button = document.querySelector('#solveButton'); setSearchButton(); showSearchBoard(); document.querySelector('#searchStatus').textContent = 'Search active · growing candidates'; document.querySelector('#searchProgress')?.replaceChildren(`Pass ${app.pass + 1} · starting`);
   const worker = new Worker('search-worker.js?v=20260803-search20'); app.searchWorker = worker; const startingNodes = app.totalNodes;
-  worker.onmessage = event => { const data = event.data; if (data.type === 'progress') { app.nodes = startingNodes + data.nodes; if (app.nodes - app.lastPersistedNodes >= 5000) { app.totalNodes = app.nodes; persistSearchProgress(true); } updateSearchTelemetry(); document.querySelector('#searchStatus').textContent = `Exploring pass ${app.pass + 1} · depth ${data.depth} / 14`; const depth = document.querySelector('#searchDepth'), beam = document.querySelector('#searchBeam'), bar = document.querySelector('#searchBarFill'); if (depth) depth.textContent = `Pass ${app.pass + 1} · layer ${data.depth} / 14`; if (beam) beam.textContent = `${data.beam} candidate fields · ${data.families || 0} centroid seed families · ${data.nodes.toLocaleString()} placements checked`; if (bar) bar.style.width = `${Math.min(100, (data.depth / 14) * 100)}%`; } else if (data.type === 'done') { worker.terminate(); app.searchWorker = null; app.solving = false; app.pass++; app.completedPasses++; app.totalNodes = startingNodes + (data.nodes || 0); app.nodes = app.totalNodes; persistSearchProgress(true); updateSearchTelemetry(); if (data.placements) { const added = addSnapshot(data.placements, data.nodes); document.querySelector('#searchStatus').textContent = added ? `Arrangement ${String(app.snapshots.length).padStart(2, '0')} captured · continuing search` : 'Duplicate cover skipped · continuing search'; if (added) toast(`Arrangement ${String(app.snapshots.length).padStart(2, '0')} captured and ranked`); } else document.querySelector('#searchStatus').textContent = `Pass ${app.pass} complete · continuing search`; if (app.continuous) app.searchTimer = setTimeout(launchSearchPass, 80); } };
-  worker.onerror = () => { worker.terminate(); app.searchWorker = null; app.solving = false; if (app.continuous) { document.querySelector('#searchStatus').textContent = 'Worker restarted safely · continuing search'; app.searchTimer = setTimeout(launchSearchPass, 120); } else stopContinuousSearch('Search stopped safely'); };
+  worker.onmessage = event => { const data = event.data; if (data.type === 'progress') { app.nodes = startingNodes + data.nodes; if (app.nodes - app.lastPersistedNodes >= 5000) { app.totalNodes = app.nodes; persistSearchProgress(true); } updateSearchTelemetry(); document.querySelector('#searchProgress')?.replaceChildren(`Pass ${app.pass + 1} · layer ${data.depth} / 14`); const depth = document.querySelector('#searchDepth'), beam = document.querySelector('#searchBeam'), bar = document.querySelector('#searchBarFill'); if (depth) depth.textContent = `Pass ${app.pass + 1} · layer ${data.depth} / 14`; if (beam) beam.textContent = `${data.beam} candidate fields · ${data.families || 0} centroid seed families · ${data.nodes.toLocaleString()} placements checked`; if (bar) bar.style.width = `${Math.min(100, (data.depth / 14) * 100)}%`; } else if (data.type === 'done') { worker.terminate(); app.searchWorker = null; app.solving = false; app.pass++; app.completedPasses++; app.totalNodes = startingNodes + (data.nodes || 0); app.nodes = app.totalNodes; persistSearchProgress(true); updateSearchTelemetry(); if (data.placements) { const added = addSnapshot(data.placements, data.nodes); document.querySelector('#searchStatus').textContent = added ? `Arrangement ${String(app.snapshots.length).padStart(2, '0')} captured` : 'Duplicate cover skipped'; if (added) toast(`Arrangement ${String(app.snapshots.length).padStart(2, '0')} captured and ranked`); } else document.querySelector('#searchStatus').textContent = 'Pass complete · continuing search'; document.querySelector('#searchProgress')?.replaceChildren(`Pass ${app.pass} complete · ${app.totalNodes.toLocaleString()} nodes`); if (app.continuous) app.searchTimer = setTimeout(launchSearchPass, 80); } };
+  worker.onerror = () => { worker.terminate(); app.searchWorker = null; app.solving = false; if (app.continuous) { document.querySelector('#searchStatus').textContent = 'Worker restarted safely'; document.querySelector('#searchProgress')?.replaceChildren(`Pass ${app.pass + 1} will retry`); app.searchTimer = setTimeout(launchSearchPass, 120); } else stopContinuousSearch('Search stopped safely'); };
   const families = new Map();
   app.snapshots.forEach(snapshot => { const familyId = snapshot.familyInfo?.id || snapshot.summary?.centroidFamilyId; if (!familyId) return; if (!families.has(familyId)) families.set(familyId, []); families.get(familyId).push(snapshot); });
   const orderedFamilies = [...families.entries()].map(([family, snapshots]) => [family, orderedSnapshots(snapshots)]).filter(([, snapshots]) => snapshots.length).sort((a, b) => { const aMetric = familySortMetric(a[1]), bMetric = familySortMetric(b[1]); return aMetric.primary - bMetric.primary || aMetric.secondary - bMetric.secondary; });
@@ -1257,7 +1279,7 @@ function launchSearchPass() {
     : TDOTDHFamilySteering.targetForPass(app.familySteering, orderedFamilies.map(([family]) => family), familySeeds, app.familySteeringPass);
   app.familySteeringPass = steeringPass.nextPass;
   const target = steeringPass.target, knownCentroidFamilies = [...families.keys()];
-  worker.postMessage({ pieces: app.pieces, centroidId: activeCentroidId(), knownCentroidFamilies, knownSignatures: workerKnownSignatures(), searchHints: app.searchHints, searchStrategy: app.searchStrategy, targetNeighborCount: app.neighborTarget, targetFamily: target?.familyId || null, targetSeed: target?.seed || null, searchSalt: target?.searchSalt || `open:pass-${app.pass}`, rootChoice: target?.threadIndex || 0, positionPreferences: Object.fromEntries(configuredPreferences().map(preference => [preference.pieceId, preference.direction])), positionLocks: Object.fromEntries(app.positionLocks.entries()), coastBias: app.coastBias, gravityBias: app.gravityBias, inletBias: app.inletBias });
+  worker.postMessage({ pieces: app.pieces, centroidId: activeCentroidId(), knownCentroidFamilies, knownSignatures: workerKnownSignatures(), searchHints: app.searchHints, searchStrategy: app.searchStrategy, targetNeighborCount: app.neighborTarget, targetFamily: target?.familyId || null, targetSeed: target?.seed || null, searchSalt: target?.searchSalt || `open:pass-${app.pass}`, rootChoice: target?.threadIndex || 0, positionPreferences: Object.fromEntries(configuredPreferences().map(preference => [preference.pieceId, preference.direction])), positionLocks: positionLocksForTarget(target), coastBias: app.coastBias, gravityBias: app.gravityBias, inletBias: app.inletBias });
 }
 function solve() { if (app.continuous) { stopContinuousSearch(); return; } app.continuous = true; app.pass = 0; app.familySteeringPass = 0; setSearchButton(); document.querySelector('#searchStatus').textContent = 'Growing connected candidates'; showSearchBoard(); launchSearchPass(); }
 function resetApp() { if (app.searchWorker) app.searchWorker.terminate(); if (app.searchTimer) clearTimeout(app.searchTimer); app.searchWorker = null; app.searchTimer = null; app.solving = false; app.continuous = false; app.sidebarMode = 'pieces'; app.selectedFamily = null; app.arrangementPinned = false; if (app.snapshots[0]) { hydrateSnapshot(app.snapshots[0]); app.placements = app.snapshots[0].placements; } else app.placements = null; app.nodes = app.totalNodes; app.pass = 0; document.querySelector('#solveButton').disabled = false; document.querySelector('#solveButton').innerHTML = '<span class="spark">✦</span> Find a new arrangement'; document.querySelector('#searchStatus').textContent = app.snapshots.length ? `Ready to search · ${app.snapshots.length} banked` : 'Ready to search'; document.querySelector('#arrangementLabel').innerHTML = 'Variable field <span class="divider">/</span> source-locked'; document.querySelector('#stageTitle').textContent = 'Search the open field.'; document.querySelector('#stageSubtitle').textContent = `No rectangle is prescribed. Find a dense connected packing with zero internal holes and #${String(activeCentroidId()).padStart(2, '0')} away from every coast.`; renderBoard(); renderSnapshots(); renderSidebarMode(); if (app.placements) updateArrangementSummary(snapshotMetrics(app.snapshots[0])); persistUrlState(); }
