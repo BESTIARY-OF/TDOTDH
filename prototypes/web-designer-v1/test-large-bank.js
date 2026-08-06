@@ -17,11 +17,12 @@ const root = __dirname;
 const storageKey = 'tdotdh-bestiary-presets-v1';
 const fixtureSize = 2800;
 
-function readFixtureSignature() {
+function readFixtureSignatures() {
   const source = fs.readFileSync(path.join(root, 'app.js'), 'utf8');
-  const match = source.match(/const RECOVERED_SNAPSHOT_DATA = \[\s*'([^']+)/);
-  if (!match) throw new Error('Could not locate a valid catalog fixture in app.js');
-  return match[1];
+  const block = source.match(/const RECOVERED_SNAPSHOT_DATA = \[([\s\S]*?)\];/);
+  const signatures = [...(block?.[1] || '').matchAll(/'([^']+)'/g)].map(match => match[1]);
+  if (signatures.length < 2) throw new Error('Could not locate two valid catalog fixtures in app.js');
+  return signatures;
 }
 
 function defaultPresetStore() {
@@ -98,7 +99,7 @@ async function main() {
   try {
     await page.goto(url, { waitUntil: 'networkidle2', timeout: 30000 });
     const store = await page.evaluate(key => JSON.parse(localStorage.getItem(key)), storageKey) || defaultPresetStore();
-    const signature = readFixtureSignature();
+    const [signature, secondSignature] = readFixtureSignatures();
     store.presets[store.activeId].snapshots = Array.from({ length: fixtureSize }, (_, index) => ({ signature, nodes: index + 1 }));
     store.presets[store.activeId].progress = { totalNodes: fixtureSize, completedPasses: 1, exact: true, updatedAt: Date.now() };
     await page.evaluate(([key, value]) => localStorage.setItem(key, JSON.stringify(value)), [storageKey, store]);
@@ -113,13 +114,23 @@ async function main() {
       familyCount: document.querySelector('#familyCount')?.textContent,
       renderedCards: document.querySelectorAll('.snapshot-card').length,
       boardPresent: Boolean(document.querySelector('#board')),
-      heapBytes: performance.memory?.usedJSHeapSize || null
+      heapBytes: performance.memory?.usedJSHeapSize || null,
+      addSnapshotAvailable: typeof addSnapshot === 'function'
     }));
     if (result.snapshotCount !== String(fixtureSize)) throw new Error(`Expected ${fixtureSize} banked arrangements, got ${result.snapshotCount}`);
     if (result.renderedCards > 24) throw new Error(`Rendered ${result.renderedCards} cards instead of the bounded visible page`);
     if (!result.boardPresent) throw new Error('Main board disappeared after large-bank reload');
+    if (!result.addSnapshotAvailable) throw new Error('addSnapshot is unavailable for the capture regression');
+    const capture = await page.evaluate(signatureValue => {
+      const placements = signatureValue.split('|').map(part => {
+        const [idText, cellsText] = part.split(':');
+        return { id: Number(idText), cells: cellsText.split(';').map(cell => { const [x, y] = cell.split(',').map(Number); return { x, y }; }) };
+      });
+      return { captured: addSnapshot(placements, 0), snapshotCount: document.querySelector('#snapshotCount')?.textContent };
+    }, secondSignature);
+    if (!capture.captured) throw new Error('A valid new arrangement was rejected during the compact-bank capture regression');
     if (errors.length) throw new Error(errors.join('\n'));
-    console.log(JSON.stringify({ fixtureSize, reloadMs: Date.now() - reloadStarted, ...result }));
+    console.log(JSON.stringify({ fixtureSize, reloadMs: Date.now() - reloadStarted, ...result, capture }));
   } finally {
     await browser.close();
     await new Promise(resolve => server.close(resolve));
