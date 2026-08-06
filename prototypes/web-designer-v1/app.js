@@ -170,7 +170,22 @@ function persistSnapshotBank() {
   const write = async () => {
     try {
       const db = await (app.snapshotBankPromise ||= openSnapshotBank());
-      await new Promise((resolve, reject) => { const tx = db.transaction(SNAPSHOT_BANK_STORE, 'readwrite'); tx.objectStore(SNAPSHOT_BANK_STORE).put({ presetId: app.preset.id, snapshots: snapshotBankEntries(), updatedAt: Date.now() }); tx.oncomplete = resolve; tx.onerror = () => reject(tx.error || new Error('Arrangement bank write failed')); });
+      await new Promise((resolve, reject) => {
+        const tx = db.transaction(SNAPSHOT_BANK_STORE, 'readwrite');
+        const store = tx.objectStore(SNAPSHOT_BANK_STORE);
+        const read = store.get(app.preset.id);
+        read.onsuccess = () => {
+          const merged = new Map((read.result?.snapshots || []).filter(entry => entry?.signature).map(entry => [entry.signature, entry]));
+          for (const entry of snapshotBankEntries()) {
+            const previous = merged.get(entry.signature);
+            merged.set(entry.signature, previous ? { signature: entry.signature, nodes: Math.max(Number(previous.nodes) || 0, Number(entry.nodes) || 0) } : entry);
+          }
+          store.put({ presetId: app.preset.id, snapshots: [...merged.values()], updatedAt: Date.now() });
+        };
+        read.onerror = () => reject(read.error || new Error('Arrangement bank could not be read'));
+        tx.oncomplete = resolve;
+        tx.onerror = () => reject(tx.error || new Error('Arrangement bank write failed'));
+      });
       app.presetData.snapshots = [];
       persistPresetStore();
     } catch (error) { console.warn('The arrangement bank could not be saved to IndexedDB.', error); }
@@ -183,11 +198,19 @@ async function restoreSnapshotBank() {
   try {
     const db = await (app.snapshotBankPromise ||= openSnapshotBank());
     const row = await new Promise((resolve, reject) => { const tx = db.transaction(SNAPSHOT_BANK_STORE, 'readonly'), request = tx.objectStore(SNAPSHOT_BANK_STORE).get(app.preset.id); request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error); });
+    const storedCount = row?.snapshots?.length || 0;
     const existing = new Set(app.snapshots.map(snapshot => snapshot.signature));
     for (const entry of row?.snapshots || []) if (entry?.signature && !existing.has(entry.signature)) { app.snapshots.push({ placements: null, signature: entry.signature, metrics: null, summary: null, familyInfo: null, directions: null, nodes: Number(entry.nodes) || 0 }); existing.add(entry.signature); }
     rebuildSnapshotSignatureIndex();
     if (!row && app.snapshots.length) await persistSnapshotBank();
-    else if (row) { app.presetData.snapshots = []; persistPresetStore(); localStorage.removeItem(SNAPSHOT_STORAGE_KEY); }
+    else if (row) {
+      // A legacy/localStorage bank may contain captures that were made after
+      // the last IndexedDB write. Persist the merged superset before removing
+      // that recovery copy, otherwise a reload can silently shrink the bank.
+      if (app.snapshots.length > storedCount) await persistSnapshotBank();
+      else { app.presetData.snapshots = []; persistPresetStore(); }
+      localStorage.removeItem(SNAPSHOT_STORAGE_KEY);
+    }
     app.snapshotIndexCursor = app.snapshots.findIndex(snapshot => !snapshot.summary); if (app.snapshotIndexCursor < 0) app.snapshotIndexCursor = app.snapshots.length;
     indexSnapshotBatch(); scheduleSnapshotIndexing(); renderSnapshots();
   } catch (error) { console.warn('The arrangement bank could not be restored from IndexedDB.', error); }
