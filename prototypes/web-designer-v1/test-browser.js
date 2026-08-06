@@ -43,15 +43,25 @@ const puppeteer = require('puppeteer');
     
     await page.waitForSelector('#board', { timeout: 10000 });
     await new Promise(resolve => setTimeout(resolve, 500));
-    const contract = await page.evaluate(() => ({
+    const requestedView = new URL(targetUrl).searchParams.get('view');
+    const expectedView = ['solver', 'atlas', 'method'].includes(requestedView) ? requestedView : 'solver';
+    const contract = await page.evaluate(() => {
+      const views = {
+        solver: !document.querySelector('#solverStage')?.hidden,
+        atlas: !document.querySelector('#atlasView')?.hidden,
+        method: !document.querySelector('#methodView')?.hidden
+      };
+      return {
       title: document.title,
       board: Boolean(document.querySelector('#board')),
-      solver: !document.querySelector('#solverStage')?.hidden,
+      views,
+      visibleView: Object.entries(views).find(([, visible]) => visible)?.[0] || null,
       preset: document.querySelector('#presetName')?.textContent?.trim() || null,
       url: window.location.href
-    }));
+      };
+    });
     console.log('[TEST] Portable boot contract:', JSON.stringify(contract));
-    if (!contract.board || !contract.solver || !contract.preset) throw new Error('Portable boot contract failed');
+    if (!contract.board || contract.visibleView !== expectedView || !contract.preset) throw new Error(`Portable boot contract failed: expected ${expectedView}`);
     
     console.log('\n=== SUMMARY ===');
     console.log(`Total logs captured: ${logs.length}`);
