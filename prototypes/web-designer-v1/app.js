@@ -31,7 +31,7 @@ const ACTIVE_PRESET_STORAGE_KEY = 'tdotdh-bestiary-active-preset-v1';
 const PRESET_ID_PREFIX = 'SEDLEC-00Q_ISLAND-';
 const PRESET_NAME = 'The Opinionated Set';
 const PRESET_TRANSFORMS = ['fixed', 'rotate-90', 'rotate-180', 'rotate-270', 'flip-x', 'flip-y', 'flip-xy'];
-const app = { pieces: [], selectedId: 3, centroidId: 3, preset: null, presetData: null, presetStore: null, placements: null, snapshots: [], snapshotSignatures: new Set(), recentSnapshotSignatures: [], persistedSnapshotSignatures: new Set(), selectedFamily: null, arrangementPinned: false, arrangementDisplayLimit: 24, lastFamilySelections: new Map(), familySteering: new Map(), familySteeringPass: 0, positionPreferences: new Map(), positionLocks: new Map(), preferenceEnabled: false, preferenceMode: 'rank', familySort: 'best', arrangementSort: 'best', neighborBandFilter: null, searchHints: false, searchStrategy: 'balanced', neighborTarget: null, coastBias: 1, gravityBias: 1, inletBias: 1, sidebarMode: 'pieces', topView: 'solver', nodes: 0, totalNodes: 0, completedPasses: 0, lastPersistedNodes: 0, progressEstimate: 'banked lower bound', solving: false, continuous: false, pass: 0, catalogCount: 100, searchWorker: null, searchTimer: null, snapshotIndexCursor: 0, snapshotIndexTimer: null };
+const app = { pieces: [], selectedId: 3, centroidId: 3, preset: null, presetData: null, presetStore: null, placements: null, snapshots: [], snapshotSignatures: new Set(), recentSnapshotSignatures: [], persistedSnapshotSignatures: new Set(), selectedFamily: null, arrangementPinned: false, arrangementDisplayLimit: 24, lastFamilySelections: new Map(), familySteering: new Map(), familySteeringPass: 0, positionPreferences: new Map(), positionLocks: new Map(), preferenceEnabled: false, preferenceMode: 'rank', familySort: 'best', arrangementSort: 'best', neighborBandFilter: null, searchHints: false, searchStrategy: 'balanced', neighborTarget: null, coastBias: 1, gravityBias: 1, inletBias: 1, sidebarMode: 'pieces', topView: 'solver', nodes: 0, totalNodes: 0, completedPasses: 0, lastPersistedNodes: 0, progressEstimate: 'banked lower bound', solving: false, continuous: false, pass: 0, catalogCount: 100, searchWorker: null, searchTimer: null, snapshotIndexCursor: 0, snapshotIndexTimer: null, snapshotBankLoading: false, snapshotBankPromise: null };
 const SNAPSHOT_STORAGE_KEY = 'tdotdh-bestiary-snapshots-v5';
 const COLOR_STORAGE_KEY = 'tdotdh-bestiary-piece-colors-v1';
 const POSITION_PREFERENCE_STORAGE_KEY = 'tdotdh-bestiary-position-preferences-v1';
@@ -45,6 +45,8 @@ const WORKER_SIGNATURE_LIMIT = 256;
 const WORKER_SIGNATURE_BYTE_LIMIT = 120000;
 const SNAPSHOT_INDEX_VERSION = 2;
 const SNAPSHOT_INDEX_BATCH = 32;
+const SNAPSHOT_BANK_DB = 'tdotdh-bestiary-arrangement-bank-v1';
+const SNAPSHOT_BANK_STORE = 'banks';
 
 function defaultPresetDefinition() {
   return { id: 'SEDLEC-00Q_ISLAND-001', name: PRESET_NAME, catalog: 'TDOTDH-100', centroidId: 3, maxModifiedPieces: 3, pieces: PIECE_IDS.map(id => ({ permutation: id, transform: LOCKS[id] || 'fixed' })) };
@@ -126,7 +128,9 @@ function persistPresetStore() {
   if (!app.presetStore || !app.preset?.id) return false;
   app.presetStore.activeId = app.preset.id;
   app.presetStore.presets[app.preset.id] = app.presetData;
-  const serialized = JSON.stringify(app.presetStore);
+  const compactSnapshots = snapshots => Array.isArray(snapshots) ? snapshots.map(snapshot => ({ signature: snapshot?.signature || (snapshot?.placements ? snapshotSignature(snapshot.placements) : null), nodes: Number(snapshot?.nodes) || 0 })).filter(snapshot => snapshot.signature) : [];
+  const storageStore = { ...app.presetStore, presets: Object.fromEntries(Object.entries(app.presetStore.presets).map(([id, record]) => [id, { ...record, snapshots: compactSnapshots(record?.snapshots) }])) };
+  const serialized = JSON.stringify(storageStore);
   try {
     localStorage.setItem(PRESET_STORAGE_KEY, serialized);
     localStorage.setItem(ACTIVE_PRESET_STORAGE_KEY, app.preset.id);
@@ -150,6 +154,40 @@ function persistPresetStore() {
     console.warn('The preset bank could not be saved.', error);
     return false;
   }
+}
+
+function openSnapshotBank() {
+  return new Promise((resolve, reject) => {
+    if (!window.indexedDB) { reject(new Error('IndexedDB unavailable')); return; }
+    const request = indexedDB.open(SNAPSHOT_BANK_DB, 1);
+    request.onupgradeneeded = () => request.result.createObjectStore(SNAPSHOT_BANK_STORE, { keyPath: 'presetId' });
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error || new Error('Arrangement bank could not open'));
+  });
+}
+function snapshotBankEntries() { return app.snapshots.map(snapshot => ({ signature: snapshot.signature || snapshotSignature(snapshot.placements), nodes: Number(snapshot.nodes) || 0 })); }
+async function persistSnapshotBank() {
+  try {
+    const db = await (app.snapshotBankPromise ||= openSnapshotBank());
+    await new Promise((resolve, reject) => { const tx = db.transaction(SNAPSHOT_BANK_STORE, 'readwrite'); tx.objectStore(SNAPSHOT_BANK_STORE).put({ presetId: app.preset.id, snapshots: snapshotBankEntries(), updatedAt: Date.now() }); tx.oncomplete = resolve; tx.onerror = () => reject(tx.error || new Error('Arrangement bank write failed')); });
+    app.presetData.snapshots = [];
+    persistPresetStore();
+  } catch (error) { console.warn('The arrangement bank could not be saved to IndexedDB.', error); }
+}
+async function restoreSnapshotBank() {
+  app.snapshotBankLoading = true;
+  try {
+    const db = await (app.snapshotBankPromise ||= openSnapshotBank());
+    const row = await new Promise((resolve, reject) => { const tx = db.transaction(SNAPSHOT_BANK_STORE, 'readonly'), request = tx.objectStore(SNAPSHOT_BANK_STORE).get(app.preset.id); request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error); });
+    const existing = new Set(app.snapshots.map(snapshot => snapshot.signature));
+    for (const entry of row?.snapshots || []) if (entry?.signature && !existing.has(entry.signature)) { app.snapshots.push({ placements: null, signature: entry.signature, metrics: null, summary: null, familyInfo: null, directions: null, nodes: Number(entry.nodes) || 0 }); existing.add(entry.signature); }
+    rebuildSnapshotSignatureIndex();
+    if (!row && app.snapshots.length) await persistSnapshotBank();
+    else if (row) { app.presetData.snapshots = []; persistPresetStore(); localStorage.removeItem(SNAPSHOT_STORAGE_KEY); }
+    app.snapshotIndexCursor = app.snapshots.findIndex(snapshot => !snapshot.summary); if (app.snapshotIndexCursor < 0) app.snapshotIndexCursor = app.snapshots.length;
+    indexSnapshotBatch(); scheduleSnapshotIndexing(); renderSnapshots();
+  } catch (error) { console.warn('The arrangement bank could not be restored from IndexedDB.', error); }
+  finally { app.snapshotBankLoading = false; }
 }
 function portableExportRecord(includeDynamic = true) {
   const manifest = {
@@ -835,26 +873,13 @@ function scheduleSnapshotIndexing() {
 }
 function persistSnapshots(snapshotEntry = null) {
   try {
-    // Keep the compact bank append-oriented. Rebuilding a second mapped copy
-    // of every arrangement on each capture made the main thread grow with the
-    // whole bank instead of the one new result.
-    if (!Array.isArray(app.presetData.snapshots)) app.presetData.snapshots = [];
-    if (snapshotEntry) {
-      const entry = { signature: snapshotEntry.signature, nodes: Number(snapshotEntry.nodes) || 0 };
-      if (!app.persistedSnapshotSignatures.has(entry.signature)) {
-        app.presetData.snapshots.push(entry);
-        app.persistedSnapshotSignatures.add(entry.signature);
-      }
-    } else {
-      app.presetData.snapshots = app.snapshots.map(snapshot => ({ signature: snapshot.signature || snapshotSignature(snapshot.placements), nodes: Number(snapshot.nodes) || 0 }));
-      app.persistedSnapshotSignatures = new Set(app.presetData.snapshots.map(snapshot => snapshot.signature));
-    }
+    // Arrangement geometry belongs in the IndexedDB bank. The preset record
+    // remains deliberately small so a large run cannot make its next result
+    // exist only in memory.
+    app.presetData.snapshots = [];
     app.presetData.snapshotIndexVersion = SNAPSHOT_INDEX_VERSION;
-    // The preset bank is now the canonical snapshot store. Older builds also
-    // wrote this same index to SNAPSHOT_STORAGE_KEY, doubling the storage and
-    // parse cost on every reload. Remove that redundant copy only after the
-    // canonical write succeeds.
-    if (persistPresetStore()) localStorage.removeItem(SNAPSHOT_STORAGE_KEY);
+    app.persistedSnapshotSignatures = new Set(app.snapshots.map(snapshot => snapshot.signature).filter(Boolean));
+    persistSnapshotBank();
   } catch (error) {
     console.warn('The bestiary could not be saved locally.', error);
   }
@@ -885,6 +910,7 @@ function restoreSnapshots() {
     scheduleSnapshotIndexing();
     rebuildSnapshotSignatureIndex();
     if ((needsCompaction || hasLegacyCopy) && app.snapshotIndexCursor >= app.snapshots.length) persistSnapshots();
+    restoreSnapshotBank();
   } catch (error) {
     app.snapshots = [];
     app.snapshotSignatures = new Set();
@@ -1281,7 +1307,7 @@ function launchSearchPass() {
   const target = steeringPass.target, knownCentroidFamilies = [...families.keys()];
   worker.postMessage({ pieces: app.pieces, centroidId: activeCentroidId(), knownCentroidFamilies, knownSignatures: workerKnownSignatures(), searchHints: app.searchHints, searchStrategy: app.searchStrategy, targetNeighborCount: app.neighborTarget, targetFamily: target?.familyId || null, targetSeed: target?.seed || null, searchSalt: target?.searchSalt || `open:pass-${app.pass}`, rootChoice: target?.threadIndex || 0, positionPreferences: Object.fromEntries(configuredPreferences().map(preference => [preference.pieceId, preference.direction])), positionLocks: positionLocksForTarget(target), coastBias: app.coastBias, gravityBias: app.gravityBias, inletBias: app.inletBias });
 }
-function solve() { if (app.continuous) { stopContinuousSearch(); return; } app.continuous = true; app.pass = 0; app.familySteeringPass = 0; setSearchButton(); document.querySelector('#searchStatus').textContent = 'Growing connected candidates'; showSearchBoard(); launchSearchPass(); }
+function solve() { if (app.snapshotBankLoading) { toast('Arrangement bank is still loading'); return; } if (app.continuous) { stopContinuousSearch(); return; } app.continuous = true; app.pass = 0; app.familySteeringPass = 0; setSearchButton(); document.querySelector('#searchStatus').textContent = 'Growing connected candidates'; showSearchBoard(); launchSearchPass(); }
 function resetApp() { if (app.searchWorker) app.searchWorker.terminate(); if (app.searchTimer) clearTimeout(app.searchTimer); app.searchWorker = null; app.searchTimer = null; app.solving = false; app.continuous = false; app.sidebarMode = 'pieces'; app.selectedFamily = null; app.arrangementPinned = false; if (app.snapshots[0]) { hydrateSnapshot(app.snapshots[0]); app.placements = app.snapshots[0].placements; } else app.placements = null; app.nodes = app.totalNodes; app.pass = 0; document.querySelector('#solveButton').disabled = false; document.querySelector('#solveButton').innerHTML = '<span class="spark">✦</span> Find a new arrangement'; document.querySelector('#searchStatus').textContent = app.snapshots.length ? `Ready to search · ${app.snapshots.length} banked` : 'Ready to search'; document.querySelector('#arrangementLabel').innerHTML = 'Variable field <span class="divider">/</span> source-locked'; document.querySelector('#stageTitle').textContent = 'Search the open field.'; document.querySelector('#stageSubtitle').textContent = `No rectangle is prescribed. Find a dense connected packing with zero internal holes and #${String(activeCentroidId()).padStart(2, '0')} away from every coast.`; renderBoard(); renderSnapshots(); renderSidebarMode(); if (app.placements) updateArrangementSummary(snapshotMetrics(app.snapshots[0])); persistUrlState(); }
 
 initializePresetState(); restoreSearchSettings(); app.pieces = createPieces(); restorePositionPreferences(); restorePositionLocks(); restoreFamilySteering(); restoreSnapshots(); restoreSearchProgress(); if (app.snapshots[0]) { hydrateSnapshot(app.snapshots[0]); app.placements = app.snapshots[0].placements; } restoreUrlState(); renderPresetIdentity(); renderPieceList(); renderBoard(); renderInspector(); renderSnapshots(); renderSidebarMode(); if (app.placements) updateArrangementSummary(snapshotMetrics(app.snapshots.find(snapshot => snapshot.placements === app.placements) || app.snapshots[0])); setTopView(urlState().view || app.topView || 'solver');
