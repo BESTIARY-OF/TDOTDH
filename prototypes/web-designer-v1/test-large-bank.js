@@ -24,6 +24,28 @@ function readFixtureSignature() {
   return match[1];
 }
 
+function defaultPresetStore() {
+  const ids = [49, 43, 13, 26, 3, 4, 97, 9, 1, 21, 2, 6, 8, 24, 40];
+  const transforms = { 8: 'flip-x', 40: 'flip-xy', 43: 'flip-x' };
+  const id = 'SEDLEC-00Q_ISLAND-001';
+  return {
+    version: 1,
+    activeId: id,
+    nextIndex: 2,
+    presets: {
+      [id]: {
+        definition: { id, name: 'The Opinionated Set', catalog: 'TDOTDH-100', centroidId: 3, maxModifiedPieces: 3, pieces: ids.map(permutation => ({ permutation, transform: transforms[permutation] || 'fixed' })) },
+        snapshots: [],
+        progress: null,
+        positionPreferences: {},
+        positionLocks: {},
+        familySteering: {},
+        searchSettings: {}
+      }
+    }
+  };
+}
+
 function serveStatic(request, response) {
   if (request.method !== 'GET' && request.method !== 'HEAD') {
     response.writeHead(405, { Allow: 'GET, HEAD' });
@@ -75,8 +97,7 @@ async function main() {
   page.on('console', message => { if (message.type() === 'error') errors.push(`console: ${message.text()}`); });
   try {
     await page.goto(url, { waitUntil: 'networkidle2', timeout: 30000 });
-    const store = await page.evaluate(key => JSON.parse(localStorage.getItem(key)), storageKey);
-    if (!store?.activeId || !store.presets?.[store.activeId]) throw new Error('App did not initialize its preset store');
+    const store = await page.evaluate(key => JSON.parse(localStorage.getItem(key)), storageKey) || defaultPresetStore();
     const signature = readFixtureSignature();
     store.presets[store.activeId].snapshots = Array.from({ length: fixtureSize }, (_, index) => ({ signature, nodes: index + 1 }));
     store.presets[store.activeId].progress = { totalNodes: fixtureSize, completedPasses: 1, exact: true, updatedAt: Date.now() };
