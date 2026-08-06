@@ -31,7 +31,7 @@ const ACTIVE_PRESET_STORAGE_KEY = 'tdotdh-bestiary-active-preset-v1';
 const PRESET_ID_PREFIX = 'SEDLEC-00Q_ISLAND-';
 const PRESET_NAME = 'The Opinionated Set';
 const PRESET_TRANSFORMS = ['fixed', 'rotate-90', 'rotate-180', 'rotate-270', 'flip-x', 'flip-y', 'flip-xy'];
-const app = { pieces: [], selectedId: 3, centroidId: 3, preset: null, presetData: null, presetStore: null, placements: null, snapshots: [], snapshotSignatures: new Set(), recentSnapshotSignatures: [], persistedSnapshotSignatures: new Set(), selectedFamily: null, arrangementPinned: false, arrangementDisplayLimit: 24, lastFamilySelections: new Map(), familySteering: new Map(), familySteeringPass: 0, positionPreferences: new Map(), positionLocks: new Map(), preferenceEnabled: false, preferenceMode: 'rank', familySort: 'best', arrangementSort: 'best', neighborBandFilter: null, searchHints: false, searchStrategy: 'balanced', neighborTarget: null, coastBias: 1, gravityBias: 1, inletBias: 1, sidebarMode: 'pieces', topView: 'solver', nodes: 0, totalNodes: 0, completedPasses: 0, lastPersistedNodes: 0, progressEstimate: 'banked lower bound', solving: false, continuous: false, pass: 0, catalogCount: 100, searchWorker: null, searchTimer: null, snapshotIndexCursor: 0, snapshotIndexTimer: null, snapshotBankLoading: false, snapshotBankPromise: null };
+const app = { pieces: [], selectedId: 3, centroidId: 3, preset: null, presetData: null, presetStore: null, placements: null, snapshots: [], snapshotSignatures: new Set(), recentSnapshotSignatures: [], persistedSnapshotSignatures: new Set(), selectedFamily: null, arrangementPinned: false, arrangementDisplayLimit: 24, lastFamilySelections: new Map(), familySteering: new Map(), familySteeringPass: 0, positionPreferences: new Map(), positionLocks: new Map(), preferenceEnabled: false, preferenceMode: 'rank', familySort: 'best', arrangementSort: 'best', neighborBandFilter: null, searchHints: false, searchStrategy: 'balanced', neighborTarget: null, coastBias: 1, gravityBias: 1, inletBias: 1, sidebarMode: 'pieces', topView: 'solver', nodes: 0, totalNodes: 0, completedPasses: 0, lastPersistedNodes: 0, progressEstimate: 'banked lower bound', solving: false, continuous: false, pass: 0, catalogCount: 100, searchWorker: null, searchTimer: null, snapshotIndexCursor: 0, snapshotIndexTimer: null, snapshotBankLoading: false, snapshotBankPromise: null, snapshotBankWritePromise: Promise.resolve() };
 const SNAPSHOT_STORAGE_KEY = 'tdotdh-bestiary-snapshots-v5';
 const COLOR_STORAGE_KEY = 'tdotdh-bestiary-piece-colors-v1';
 const POSITION_PREFERENCE_STORAGE_KEY = 'tdotdh-bestiary-position-preferences-v1';
@@ -166,13 +166,17 @@ function openSnapshotBank() {
   });
 }
 function snapshotBankEntries() { return app.snapshots.map(snapshot => ({ signature: snapshot.signature || snapshotSignature(snapshot.placements), nodes: Number(snapshot.nodes) || 0 })); }
-async function persistSnapshotBank() {
-  try {
-    const db = await (app.snapshotBankPromise ||= openSnapshotBank());
-    await new Promise((resolve, reject) => { const tx = db.transaction(SNAPSHOT_BANK_STORE, 'readwrite'); tx.objectStore(SNAPSHOT_BANK_STORE).put({ presetId: app.preset.id, snapshots: snapshotBankEntries(), updatedAt: Date.now() }); tx.oncomplete = resolve; tx.onerror = () => reject(tx.error || new Error('Arrangement bank write failed')); });
-    app.presetData.snapshots = [];
-    persistPresetStore();
-  } catch (error) { console.warn('The arrangement bank could not be saved to IndexedDB.', error); }
+function persistSnapshotBank() {
+  const write = async () => {
+    try {
+      const db = await (app.snapshotBankPromise ||= openSnapshotBank());
+      await new Promise((resolve, reject) => { const tx = db.transaction(SNAPSHOT_BANK_STORE, 'readwrite'); tx.objectStore(SNAPSHOT_BANK_STORE).put({ presetId: app.preset.id, snapshots: snapshotBankEntries(), updatedAt: Date.now() }); tx.oncomplete = resolve; tx.onerror = () => reject(tx.error || new Error('Arrangement bank write failed')); });
+      app.presetData.snapshots = [];
+      persistPresetStore();
+    } catch (error) { console.warn('The arrangement bank could not be saved to IndexedDB.', error); }
+  };
+  app.snapshotBankWritePromise = app.snapshotBankWritePromise.then(write, write);
+  return app.snapshotBankWritePromise;
 }
 async function restoreSnapshotBank() {
   app.snapshotBankLoading = true;
