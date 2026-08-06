@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="TDOTDH field guide">
+  <rect width="64" height="64" rx="12" fill="#f4f8f5"/>
+  <path d="M9 9h20v20H9z" fill="#e6a883"/>
+  <path d="M35 9h20v20H35z" fill="#95c9b7"/>
+  <path d="M9 35h20v20H9z" fill="#9aafcc"/>
+  <path d="M35 35h20v20H35z" fill="#263535"/>
+</svg>
