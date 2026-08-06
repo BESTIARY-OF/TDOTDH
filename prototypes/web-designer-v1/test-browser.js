@@ -2,6 +2,7 @@
 const puppeteer = require('puppeteer');
 
 (async () => {
+  let exitCode = 0;
   const browser = await puppeteer.launch({ 
     headless: true,
     args: ['--no-sandbox', '--disable-setuid-sandbox']
@@ -31,24 +32,35 @@ const puppeteer = require('puppeteer');
     console.log(`[REQUEST FAILED] ${request.url()}`);
   });
   
-  console.log('[TEST] Loading http://localhost:8888/index.html');
+  const targetUrl = process.env.TDOTDH_URL || 'http://127.0.0.1:5174/';
+  console.log(`[TEST] Loading ${targetUrl}`);
   
   try {
-    await page.goto('http://localhost:8888/index.html', { 
+    await page.goto(targetUrl, {
       waitUntil: 'networkidle2',
       timeout: 10000
     });
     
-    console.log('[TEST] Page loaded, waiting 3 seconds for execution...');
-    await page.waitForTimeout(3000);
+    await page.waitForSelector('#board', { timeout: 10000 });
+    await new Promise(resolve => setTimeout(resolve, 500));
+    const contract = await page.evaluate(() => ({
+      title: document.title,
+      board: Boolean(document.querySelector('#board')),
+      solver: !document.querySelector('#solverStage')?.hidden,
+      preset: document.querySelector('#presetName')?.textContent?.trim() || null,
+      url: window.location.href
+    }));
+    console.log('[TEST] Portable boot contract:', JSON.stringify(contract));
+    if (!contract.board || !contract.solver || !contract.preset) throw new Error('Portable boot contract failed');
     
     console.log('\n=== SUMMARY ===');
     console.log(`Total logs captured: ${logs.length}`);
     
   } catch (error) {
     console.log(`[TEST ERROR] ${error.message}`);
+    exitCode = 1;
   } finally {
     await browser.close();
-    process.exit(0);
+    process.exitCode = exitCode;
   }
 })();
