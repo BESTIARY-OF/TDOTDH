@@ -55,4 +55,9 @@ assert.deepEqual(require('./family-steering.js').targetsForRound(new Map([
   { familyId: 'F-B', seed: 'seed-b', threadIndex: 0, round: 4, searchSalt: 'F-B:thread-0:round-4' },
   { familyId: 'F-A', seed: 'seed-a', threadIndex: 1, round: 4, searchSalt: 'F-A:thread-1:round-4' }
 ]);
+assert.deepEqual(require('./family-steering.js').targetsForRound(new Map([
+  ['F-A', { enabled: true, weight: 1 }]
+]), knownFamilies, {}, 2), [
+  { familyId: 'F-A', seed: null, threadIndex: 0, round: 2, searchSalt: 'F-A:thread-0:round-2' }
+]);
 console.log('family steering tests passed');

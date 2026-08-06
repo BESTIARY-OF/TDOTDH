@@ -61,8 +61,7 @@
   function targetsForRound(settings, knownFamilies, familySeeds, round = 0) {
     const { schedule } = buildSchedule(settings, knownFamilies), currentRound = Number.isInteger(round) && round >= 0 ? round : 0;
     return schedule.map(slot => {
-      const seed = familySeed(familySeeds, slot.familyId);
-      if (!seed) return null;
+      const seed = familySeed(familySeeds, slot.familyId) || null;
       return {
         familyId: slot.familyId,
         seed,

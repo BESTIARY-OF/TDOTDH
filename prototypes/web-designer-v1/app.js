@@ -1342,9 +1342,12 @@ function launchSearchPass() {
   if (!app.continuous) return;
   app.solving = true; const button = document.querySelector('#solveButton'); setSearchButton(); showSearchBoard(); document.querySelector('#searchStatus').textContent = 'Search active · growing candidates'; document.querySelector('#searchProgress')?.replaceChildren(`Pass ${app.pass + 1} · starting`);
   const families = new Map();
-  app.snapshots.forEach(snapshot => { const familyId = snapshot.familyInfo?.id || snapshot.summary?.centroidFamilyId; if (!familyId || !snapshotCompatibleForSearch(snapshot)) return; if (!families.has(familyId)) families.set(familyId, []); families.get(familyId).push(snapshot); });
+  app.snapshots.forEach(snapshot => { const familyId = snapshot.familyInfo?.id || snapshot.summary?.centroidFamilyId; if (!familyId) return; if (!families.has(familyId)) families.set(familyId, []); families.get(familyId).push(snapshot); });
   const orderedFamilies = [...families.entries()].map(([family, snapshots]) => [family, orderedSnapshots(snapshots)]).filter(([, snapshots]) => snapshots.length).sort((a, b) => { const aMetric = familySortMetric(a[1]), bMetric = familySortMetric(b[1]); return aMetric.primary - bMetric.primary || aMetric.secondary - bMetric.secondary; });
-  const familySeeds = Object.fromEntries(orderedFamilies.map(([family, snapshots]) => [family, snapshotMetrics(snapshots[0]).centroidSeed]));
+  const familySeeds = Object.fromEntries(orderedFamilies.map(([family, snapshots]) => {
+    const compatible = snapshots.find(snapshot => snapshotCompatibleForSearch(snapshot));
+    return [family, compatible ? snapshotMetrics(compatible)?.centroidSeed || null : null];
+  }));
   const targets = app.searchStrategy === 'breadth' ? [null] : TDOTDHFamilySteering.targetsForRound(app.familySteering, orderedFamilies.map(([family]) => family), familySeeds, app.familySteeringPass);
   app.familySteeringPass += 1;
   if (!targets.length) {
