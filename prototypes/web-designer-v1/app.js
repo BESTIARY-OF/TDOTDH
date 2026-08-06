@@ -38,6 +38,9 @@ const POSITION_PREFERENCE_STORAGE_KEY = 'tdotdh-bestiary-position-preferences-v1
 const POSITION_LOCK_STORAGE_KEY = 'tdotdh-bestiary-position-locks-v1';
 const FAMILY_STEERING_STORAGE_KEY = 'tdotdh-bestiary-family-steering-v1';
 const SEARCH_PROGRESS_STORAGE_KEY = 'tdotdh-bestiary-search-progress-v1';
+const PORTABLE_EXPORT_SCHEMA = 'tdotdh-portable-export/v1';
+const CATALOG_RELEASE = 'web-designer-v1-source-shapes-v1';
+const URL_STATE_VERSION = '1';
 
 function defaultPresetDefinition() {
   return { id: 'SEDLEC-00Q_ISLAND-001', name: PRESET_NAME, catalog: 'TDOTDH-100', centroidId: 3, maxModifiedPieces: 3, pieces: PIECE_IDS.map(id => ({ permutation: id, transform: LOCKS[id] || 'fixed' })) };
@@ -60,10 +63,58 @@ function initializePresetState() {
   const stored = readJsonStorage(PRESET_STORAGE_KEY, null), storeHasSnapshots = Boolean(stored?.presets && Object.values(stored.presets).some(record => Array.isArray(record?.snapshots) && record.snapshots.length)), legacySnapshots = storeHasSnapshots ? [] : readJsonStorage(SNAPSHOT_STORAGE_KEY, []), legacyProgress = readJsonStorage(SEARCH_PROGRESS_STORAGE_KEY, null), legacyPreferences = readJsonStorage(POSITION_PREFERENCE_STORAGE_KEY, {}), legacyLocks = readJsonStorage(POSITION_LOCK_STORAGE_KEY, {}), legacySteering = readJsonStorage(FAMILY_STEERING_STORAGE_KEY, {});
   const store = stored && typeof stored === 'object' && stored.presets ? stored : { version: 1, activeId: 'SEDLEC-00Q_ISLAND-001', nextIndex: 2, presets: {} };
   if (!store.presets['SEDLEC-00Q_ISLAND-001']) store.presets['SEDLEC-00Q_ISLAND-001'] = presetRecord(defaultPresetDefinition(), { snapshots: Array.isArray(legacySnapshots) ? legacySnapshots : [], progress: legacyProgress, positionPreferences: legacyPreferences, positionLocks: legacyLocks, familySteering: legacySteering });
-  const requestedId = localStorage.getItem(ACTIVE_PRESET_STORAGE_KEY) || store.activeId || 'SEDLEC-00Q_ISLAND-001';
+  const requestedId = new URLSearchParams(window.location.search).get('preset') || localStorage.getItem(ACTIVE_PRESET_STORAGE_KEY) || store.activeId || 'SEDLEC-00Q_ISLAND-001';
   const activeId = store.presets[requestedId] ? requestedId : 'SEDLEC-00Q_ISLAND-001';
   store.activeId = activeId; store.nextIndex = Math.max(Number(store.nextIndex) || 2, ...Object.keys(store.presets).map(id => Number(id.match(/-(\d+)$/)?.[1]) + 1 || 2));
   app.presetStore = store; app.presetData = store.presets[activeId]; app.preset = app.presetData.definition; app.centroidId = Number(app.preset.centroidId || 3); app.selectedId = app.centroidId;
+}
+
+function urlState() {
+  const params = new URLSearchParams(window.location.search);
+  return {
+    view: ['solver', 'atlas', 'method'].includes(params.get('view')) ? params.get('view') : null,
+    panel: ['pieces', 'families'].includes(params.get('panel')) ? params.get('panel') : null,
+    family: params.get('family') || null,
+    arrangement: params.get('arrangement') || null
+  };
+}
+
+function persistUrlState() {
+  if (!window.history?.replaceState) return;
+  const params = new URLSearchParams(window.location.search);
+  params.set('state', URL_STATE_VERSION);
+  params.set('preset', app.preset?.id || 'SEDLEC-00Q_ISLAND-001');
+  if (app.topView === 'solver') params.delete('view'); else params.set('view', app.topView);
+  if (app.sidebarMode === 'pieces') params.delete('panel'); else params.set('panel', app.sidebarMode);
+  if (app.selectedFamily) params.set('family', app.selectedFamily); else params.delete('family');
+  const selectedSnapshot = app.arrangementPinned && app.placements
+    ? app.snapshots.find(snapshot => snapshot.placements === app.placements || snapshot.signature === snapshotSignature(app.placements))
+    : null;
+  if (selectedSnapshot) params.set('arrangement', selectedSnapshot.signature); else params.delete('arrangement');
+  const query = params.toString();
+  window.history.replaceState({ ...window.history.state, tdotdh: URL_STATE_VERSION }, '', `${window.location.pathname}${query ? `?${query}` : ''}${window.location.hash}`);
+}
+
+function restoreUrlState() {
+  const state = urlState();
+  if (state.arrangement) {
+    const snapshot = app.snapshots.find(item => item.signature === state.arrangement);
+    if (snapshot) {
+      app.placements = snapshot.placements;
+      app.selectedFamily = snapshotMetrics(snapshot).centroidFamilyId;
+      app.arrangementPinned = true;
+      app.lastFamilySelections.set(app.selectedFamily, snapshot.signature);
+    }
+  } else if (state.family) {
+    const snapshot = app.snapshots.find(item => snapshotFamilyId(item) === state.family);
+    if (snapshot) {
+      app.placements = snapshot.placements;
+      app.selectedFamily = state.family;
+      app.arrangementPinned = false;
+    }
+  }
+  if (state.panel) app.sidebarMode = state.panel;
+  if (state.view) app.topView = state.view;
 }
 function persistPresetStore() {
   if (!app.presetStore || !app.preset?.id) return false;
@@ -77,6 +128,56 @@ function persistPresetStore() {
     console.warn('The preset bank could not be saved.', error);
     return false;
   }
+}
+function portableExportRecord(includeDynamic = true) {
+  const manifest = {
+    schema: PORTABLE_EXPORT_SCHEMA,
+    exportedAt: new Date().toISOString(),
+    catalog: { id: app.preset.catalog, release: CATALOG_RELEASE, area: AREA, representativeCount: app.catalogCount },
+    preset: JSON.parse(JSON.stringify(app.preset))
+  };
+  if (includeDynamic) manifest.dynamic = {
+    snapshots: (app.presetData?.snapshots || []).map(snapshot => ({ signature: snapshot.signature, nodes: Number(snapshot.nodes) || 0 })),
+    progress: app.presetData?.progress || null,
+    positionPreferences: app.presetData?.positionPreferences || {},
+    positionLocks: app.presetData?.positionLocks || {},
+    familySteering: app.presetData?.familySteering || {},
+    searchSettings: app.presetData?.searchSettings || {},
+    colors: Object.fromEntries(app.pieces.map(piece => [piece.id, piece.color]))
+  };
+  return manifest;
+}
+function validatePortableExport(manifest) {
+  if (!manifest || typeof manifest !== 'object') return 'The file is not a JSON object.';
+  if (manifest.schema !== PORTABLE_EXPORT_SCHEMA) return `Unsupported export schema: ${manifest.schema || 'missing'}.`;
+  if (!manifest.catalog || manifest.catalog.id !== app.preset?.catalog || manifest.catalog.area !== AREA) return 'This export targets a different TDOTDH catalog or cell area.';
+  const preset = manifest.preset;
+  if (!preset || typeof preset.id !== 'string' || typeof preset.name !== 'string' || !Array.isArray(preset.pieces)) return 'The preset definition is incomplete.';
+  if (!preset.pieces.length || new Set(preset.pieces.map(piece => Number(piece.permutation))).size !== preset.pieces.length) return 'Preset permutations must be unique.';
+  if (!preset.pieces.every(piece => SOURCE_SHAPES[Number(piece.permutation)] && PRESET_TRANSFORMS.includes(piece.transform))) return 'The export contains an unknown permutation or transform.';
+  if (!preset.pieces.some(piece => Number(piece.permutation) === Number(preset.centroidId))) return 'The preset centroid is not one of its pieces.';
+  const snapshots = manifest.dynamic?.snapshots;
+  if (snapshots != null && (!Array.isArray(snapshots) || snapshots.some(snapshot => typeof snapshot?.signature !== 'string'))) return 'The arrangement bank contains an invalid signature.';
+  return null;
+}
+function importPortableExport(manifest) {
+  const problem = validatePortableExport(manifest);
+  if (problem) { toast(problem); return false; }
+  stopContinuousSearch('Import paused search');
+  const dynamic = manifest.dynamic || {}, definition = { ...manifest.preset, centroidId: Number(manifest.preset.centroidId), maxModifiedPieces: Number(manifest.preset.maxModifiedPieces) || 3, pieces: manifest.preset.pieces.map(piece => ({ permutation: Number(piece.permutation), transform: piece.transform })) };
+  if (!app.presetStore) app.presetStore = { version: 1, activeId: definition.id, nextIndex: 2, presets: {} };
+  const record = presetRecord(definition, { snapshots: Array.isArray(dynamic.snapshots) ? dynamic.snapshots : [], progress: dynamic.progress, positionPreferences: dynamic.positionPreferences, positionLocks: dynamic.positionLocks, familySteering: dynamic.familySteering, searchSettings: dynamic.searchSettings });
+  app.presetStore.presets[definition.id] = record; app.presetStore.activeId = definition.id; app.presetStore.nextIndex = Math.max(Number(app.presetStore.nextIndex) || 2, Number(definition.id.match(/-(\d+)$/)?.[1] || 0) + 1);
+  app.preset = definition; app.presetData = record; app.centroidId = definition.centroidId; app.selectedId = definition.centroidId;
+  if (dynamic.colors && typeof dynamic.colors === 'object') try { localStorage.setItem(COLOR_STORAGE_KEY, JSON.stringify(dynamic.colors)); } catch (error) { console.warn('Imported colors could not be saved.', error); }
+  app.pieces = createPieces(); app.snapshots = []; app.placements = null; app.selectedFamily = null; app.arrangementPinned = false; app.positionPreferences = new Map(); app.positionLocks = new Map(); app.familySteering = new Map();
+  app.familySort = 'best'; app.arrangementSort = 'best'; app.neighborBandFilter = null; app.preferenceEnabled = false; app.preferenceMode = 'rank'; app.searchHints = false; app.searchStrategy = 'balanced'; app.neighborTarget = null; app.coastBias = 1; app.gravityBias = 1; app.inletBias = 1;
+  restoreSearchSettings(); restorePositionPreferences(); restorePositionLocks(); restoreFamilySteering(); restoreSnapshots(); restoreSearchProgress(); app.placements = app.snapshots[0]?.placements || null; persistPresetStore(); persistPieceColors();
+  renderPresetIdentity(); renderPieceList(); renderBoard(); renderInspector(); renderSnapshots(); renderSidebarMode(); if (app.placements) updateArrangementSummary(app.snapshots[0].metrics); toast(`${definition.id} imported${manifest.dynamic ? ' with saved bank' : ' as preset only'}`); return true;
+}
+function downloadPortableExport(includeDynamic) {
+  const blob = new Blob([JSON.stringify(portableExportRecord(includeDynamic), null, 2)], { type: 'application/json' }), url = URL.createObjectURL(blob), link = document.createElement('a');
+  link.href = url; link.download = `${app.preset.id}-${includeDynamic ? 'bank' : 'preset'}.json`; link.click(); setTimeout(() => URL.revokeObjectURL(url), 0);
 }
 function restoreSearchSettings() {
   const saved = app.presetData?.searchSettings || readJsonStorage('tdotdh-bestiary-search-settings-v1', {});
@@ -724,6 +825,7 @@ function selectSnapshot(snapshot) {
   const metrics = snapshotMetrics(snapshot), index = app.snapshots.indexOf(snapshot);
   hideAtlasHoverCard(); app.placements = snapshot.placements; app.selectedFamily = metrics.centroidFamilyId; app.arrangementPinned = true; app.lastFamilySelections.set(metrics.centroidFamilyId, snapshot.signature); app.sidebarMode = 'families';
   renderSidebarMode(); renderBoard(); renderSnapshots(); updateArrangementSummary(metrics, `Arrangement ${String(index + 1).padStart(2, '0')}`); document.querySelector('#searchStatus').textContent = 'Snapshot restored';
+  persistUrlState();
 }
 function selectAtlasFamily(entry) {
   hideAtlasHoverCard();
@@ -737,6 +839,7 @@ function selectFamily(family, snapshots) {
   const metrics = snapshotMetrics(snapshot);
   app.placements = snapshot.placements; app.selectedFamily = family; app.arrangementPinned = false; app.sidebarMode = 'families';
   renderSidebarMode(); renderBoard(); renderSnapshots(); updateArrangementSummary(metrics, `Family ${family}`); document.querySelector('#searchStatus').textContent = 'Family selected';
+  persistUrlState();
 }
 function renderSnapshots() {
   const root = document.querySelector('#snapshotList'), tabs = document.querySelector('#familyTabs'), detail = document.querySelector('#familyDetail'); root.innerHTML = ''; tabs.innerHTML = ''; detail.innerHTML = '';
@@ -924,6 +1027,7 @@ function setTopView(view) {
   document.querySelector('#solverNav').classList.toggle('active', view === 'solver'); document.querySelector('#atlasNav').classList.toggle('active', view === 'atlas'); document.querySelector('#methodNav').classList.toggle('active', view === 'method');
   if (view === 'atlas') renderAtlasView();
   if (view === 'method') renderMethodView();
+  persistUrlState();
 }
 function renderSidebarMode() {
   const families = app.sidebarMode === 'families';
@@ -1015,12 +1119,12 @@ function launchSearchPass() {
 function solve() { if (app.continuous) { stopContinuousSearch(); return; } app.continuous = true; app.pass = 0; app.familySteeringPass = 0; setSearchButton(); document.querySelector('#searchStatus').textContent = 'Growing connected candidates'; showSearchBoard(); launchSearchPass(); }
 function resetApp() { if (app.searchWorker) app.searchWorker.terminate(); if (app.searchTimer) clearTimeout(app.searchTimer); app.searchWorker = null; app.searchTimer = null; app.solving = false; app.continuous = false; app.sidebarMode = 'pieces'; app.selectedFamily = null; app.arrangementPinned = false; app.placements = app.snapshots[0]?.placements || null; app.nodes = app.totalNodes; app.pass = 0; document.querySelector('#solveButton').disabled = false; document.querySelector('#solveButton').innerHTML = '<span class="spark">✦</span> Find a new arrangement'; document.querySelector('#searchStatus').textContent = app.snapshots.length ? `Ready to search · ${app.snapshots.length} banked` : 'Ready to search'; document.querySelector('#arrangementLabel').innerHTML = 'Variable field <span class="divider">/</span> source-locked'; document.querySelector('#stageTitle').textContent = 'Search the open field.'; document.querySelector('#stageSubtitle').textContent = `No rectangle is prescribed. Find a dense connected packing with zero internal holes and #${String(activeCentroidId()).padStart(2, '0')} away from every coast.`; renderBoard(); renderSnapshots(); renderSidebarMode(); if (app.placements) updateArrangementSummary(app.snapshots[0].metrics); }
 
-initializePresetState(); restoreSearchSettings(); app.pieces = createPieces(); restorePositionPreferences(); restorePositionLocks(); restoreFamilySteering(); restoreSnapshots(); restoreSearchProgress(); app.placements = app.snapshots[0]?.placements || null; renderPresetIdentity(); renderPieceList(); renderBoard(); renderInspector(); renderSnapshots(); renderSidebarMode(); if (app.placements) updateArrangementSummary(app.snapshots[0].metrics);
+initializePresetState(); restoreSearchSettings(); app.pieces = createPieces(); restorePositionPreferences(); restorePositionLocks(); restoreFamilySteering(); restoreSnapshots(); restoreSearchProgress(); app.placements = app.snapshots[0]?.placements || null; restoreUrlState(); renderPresetIdentity(); renderPieceList(); renderBoard(); renderInspector(); renderSnapshots(); renderSidebarMode(); if (app.placements) updateArrangementSummary(snapshotMetrics(app.snapshots.find(snapshot => snapshot.placements === app.placements) || app.snapshots[0])); setTopView(urlState().view || app.topView || 'solver');
 document.querySelector('#solveButton').addEventListener('click', solve);
 document.querySelector('#resetButton').addEventListener('click', resetApp);
 document.querySelector('#helpButton').addEventListener('click', () => document.querySelector('#helpDialog').showModal()); document.querySelector('#closeDialog').addEventListener('click', () => document.querySelector('#helpDialog').close());
-document.querySelector('#piecesTab').addEventListener('click', () => { app.sidebarMode = 'pieces'; app.selectedFamily = null; app.arrangementPinned = false; renderSidebarMode(); });
-document.querySelector('#familiesTab').addEventListener('click', () => { app.sidebarMode = 'families'; renderSidebarMode(); renderSnapshots(); });
+document.querySelector('#piecesTab').addEventListener('click', () => { app.sidebarMode = 'pieces'; app.selectedFamily = null; app.arrangementPinned = false; renderSidebarMode(); persistUrlState(); });
+document.querySelector('#familiesTab').addEventListener('click', () => { app.sidebarMode = 'families'; renderSidebarMode(); renderSnapshots(); persistUrlState(); });
 document.querySelector('#familySort').addEventListener('change', event => { app.familySort = event.target.value; persistSearchSettings(); renderSnapshots(); });
 document.querySelector('#arrangementSort').addEventListener('change', event => { app.arrangementSort = event.target.value; persistSearchSettings(); renderSnapshots(); });
 document.querySelector('#familyBandFilter').addEventListener('change', event => { app.neighborBandFilter = event.target.value ? Number(event.target.value) : null; persistSearchSettings(); renderSnapshots(); });
@@ -1034,6 +1138,10 @@ document.querySelector('#searchHints').addEventListener('change', event => { app
 document.querySelector('#searchStrategy').addEventListener('change', event => { app.searchStrategy = event.target.value; persistSearchSettings(); renderSnapshots(); });
 document.querySelector('#neighborTarget').addEventListener('change', event => { app.neighborTarget = event.target.value ? Number(event.target.value) : null; persistSearchSettings(); renderSnapshots(); });
 for (const name of ['coastBias', 'gravityBias', 'inletBias']) document.querySelector(`#${name}`).addEventListener('change', event => { app[name] = Math.min(5, Math.max(0, Number(event.target.value) || 0)); persistSearchSettings(); renderSnapshots(); });
+document.querySelector('#exportPresetButton')?.addEventListener('click', () => downloadPortableExport(false));
+document.querySelector('#exportBankButton')?.addEventListener('click', () => downloadPortableExport(true));
+document.querySelector('#importPresetButton')?.addEventListener('click', () => document.querySelector('#portableImportFile')?.click());
+document.querySelector('#portableImportFile')?.addEventListener('change', event => { const file = event.target.files?.[0]; if (!file) return; const reader = new FileReader(); reader.onload = () => { try { importPortableExport(JSON.parse(reader.result)); } catch (error) { toast(`Import failed: ${error.message}`); } event.target.value = ''; }; reader.readAsText(file); });
 document.querySelector('#solverNav').addEventListener('click', () => setTopView('solver'));
 document.querySelector('#atlasNav').addEventListener('click', () => setTopView('atlas'));
 document.querySelector('#methodNav').addEventListener('click', () => setTopView('method'));
