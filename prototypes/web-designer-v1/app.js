@@ -920,10 +920,24 @@ function atlasFamilyEntries() {
   }).sort((a, b) => snapshotMetrics(a.best).perimeter - snapshotMetrics(b.best).perimeter || snapshotMetrics(a.best).score - snapshotMetrics(b.best).score);
 }
 let atlasHoverHideTimer = null;
+let hoverSuppressed = false;
+let hoverSuppressedAnchor = null;
 function hideAtlasHoverCard() {
   if (atlasHoverHideTimer) clearTimeout(atlasHoverHideTimer);
   atlasHoverHideTimer = null;
   document.querySelector('.atlas-hover-card')?.remove();
+}
+function suppressHoverUntilPointerLeaves(anchor) {
+  hoverSuppressed = true;
+  hoverSuppressedAnchor = anchor;
+}
+function releaseHoverSuppression(event) {
+  if (!hoverSuppressed) return;
+  const rect = hoverSuppressedAnchor?.getBoundingClientRect();
+  if (!rect || !hoverSuppressedAnchor?.isConnected || event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) {
+    hoverSuppressed = false;
+    hoverSuppressedAnchor = null;
+  }
 }
 function scheduleAtlasHoverCardHide() {
   if (atlasHoverHideTimer) clearTimeout(atlasHoverHideTimer);
@@ -948,6 +962,7 @@ function positionHoverCard(card, anchor) {
   card.style.left = `${left}px`; card.style.top = `${top}px`;
 }
 function showAtlasHoverCard(entry, anchor) {
+  if (hoverSuppressed) return;
   hideAtlasHoverCard();
   const card = document.createElement('aside'); card.className = 'atlas-hover-card'; card.setAttribute('role', 'tooltip');
   const preview = createSeedPreview(entry.best.metrics); preview.className = 'atlas-hover-seed-preview';
@@ -963,6 +978,7 @@ function bindAtlasHoverCard(control, entry) {
   control.addEventListener('focus', show); control.addEventListener('blur', hide);
 }
 function showArrangementHoverCard(snapshot, anchor) {
+  if (hoverSuppressed) return;
   hideAtlasHoverCard();
   const metrics = snapshotMetrics(snapshot), index = app.snapshots.indexOf(snapshot), card = document.createElement('aside'); card.className = 'atlas-hover-card arrangement-hover-card'; card.setAttribute('role', 'tooltip');
   const preview = createArrangementPreview(metrics, 'arrangement-hover-preview'); fitPreviewToBox(preview, Math.min(650, window.innerWidth * .43), 360);
@@ -973,6 +989,7 @@ function bindArrangementHoverCard(control, snapshot) {
   const show = () => showArrangementHoverCard(snapshot, control), hide = () => scheduleAtlasHoverCardHide();
   control.addEventListener('mouseenter', show); control.addEventListener('mouseleave', hide);
   control.addEventListener('focus', show); control.addEventListener('blur', hide);
+  control.addEventListener('click', () => suppressHoverUntilPointerLeaves(control), { capture: true });
 }
 function renderAtlasView() {
   const plot = document.querySelector('#atlasPlot'), grid = document.querySelector('#atlasFamilyGrid'), summary = document.querySelector('#atlasSummary');
@@ -1146,5 +1163,6 @@ document.querySelector('#solverNav').addEventListener('click', () => setTopView(
 document.querySelector('#atlasNav').addEventListener('click', () => setTopView('atlas'));
 document.querySelector('#methodNav').addEventListener('click', () => setTopView('method'));
 document.addEventListener('keydown', event => { if (event.key === 'Escape') hideAtlasHoverCard(); });
+document.addEventListener('pointermove', releaseHoverSuppression);
 window.addEventListener('resize', fitBoardToViewport);
 if (window.ResizeObserver) new ResizeObserver(fitBoardToViewport).observe(document.querySelector('.board-frame'));
