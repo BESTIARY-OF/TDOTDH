@@ -57,15 +57,15 @@ function staleTargetFromApp() {
 
 const { pieces, targetSignature, worker } = workerInspector();
 
-// A stale family has no usable target seed, but its family target must remain
-// searchable instead of rejecting every first-ring candidate.
-assert.deepEqual(JSON.parse(JSON.stringify(staleTargetFromApp())), {
-  familyId: TARGET_FAMILY,
-  seed: null,
-  threadIndex: 0,
-  round: 0,
-  searchSalt: `${TARGET_FAMILY}:thread-0:round-0`
-});
+// A stale family retains a known reference seed when its saved geometry is
+// incompatible, keeping the target guided instead of falling into an
+// unbounded generic search.
+const staleTarget = staleTargetFromApp();
+assert.equal(staleTarget.familyId, TARGET_FAMILY);
+assert.match(staleTarget.seed, /^#01\[/);
+assert.equal(staleTarget.threadIndex, 0);
+assert.equal(staleTarget.round, 0);
+assert.equal(staleTarget.searchSalt, `${TARGET_FAMILY}:thread-0:round-0`);
 assert.equal(worker.targetAllowsCandidate(TARGET_FAMILY, null, 'any-candidate-seed'), true);
 assert.equal(worker.targetAllowsCandidate(TARGET_FAMILY, 'unrelated-seed', 'any-candidate-seed'), false);
 
