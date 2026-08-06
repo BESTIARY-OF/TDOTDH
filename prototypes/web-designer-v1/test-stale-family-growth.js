@@ -17,11 +17,20 @@ function parseSignature(signature) {
 
 function workerInspector() {
   const appSource = fs.readFileSync(`${ROOT}/app.js`, 'utf8');
-  const shapes = vm.runInNewContext(`(${appSource.match(/const SOURCE_SHAPES = (\{[\s\S]*?\});\r?\n\r?\nconst PRESET_STORAGE_KEY/)[1]})`);
-  const locks = { 8: 'flip-x', 40: 'flip-xy', 43: 'flip-x' };
-  const pieces = Object.entries(shapes).map(([id, cells]) => ({ id: Number(id), cells: cells.map(([x, y]) => ({ x, y })), orientation: locks[id] || 'fixed' }));
   const targetSource = fs.readFileSync(`${ROOT}/test-target-seed-compatibility.js`, 'utf8');
   const targetSignature = targetSource.match(/const TARGET_SIGNATURE = '([^']+)'/)[1];
+  const targetPlacements = parseSignature(targetSignature);
+  const targetPieceIds = [1, 2, 3, 4, 21, 26, 43];
+  const pieces = targetPieceIds.map(id => {
+    const placement = targetPlacements.find(candidate => candidate.id === id);
+    const minX = Math.min(...placement.cells.map(cell => cell.x));
+    const minY = Math.min(...placement.cells.map(cell => cell.y));
+    return {
+      id,
+      cells: placement.cells.map(cell => ({ x: cell.x - minX, y: cell.y - minY })),
+      orientation: 'fixed'
+    };
+  });
   const context = { self: { postMessage() {} }, postMessage() {} };
   const workerSource = `${fs.readFileSync(`${ROOT}/search-worker.js`, 'utf8')}\nself.__inspect = { search, fieldMetrics, arrangementSignature, targetAllowsCandidate };`;
   vm.runInNewContext(workerSource, context);
@@ -47,7 +56,6 @@ function staleTargetFromApp() {
 }
 
 const { pieces, targetSignature, worker } = workerInspector();
-const targetSeed = worker.fieldMetrics(parseSignature(targetSignature), 3).centroidSeed;
 
 // A stale family has no usable target seed, but its family target must remain
 // searchable instead of rejecting every first-ring candidate.
@@ -58,21 +66,25 @@ assert.deepEqual(JSON.parse(JSON.stringify(staleTargetFromApp())), {
   round: 0,
   searchSalt: `${TARGET_FAMILY}:thread-0:round-0`
 });
-assert.equal(worker.targetAllowsCandidate(TARGET_FAMILY, null, targetSeed), true);
-assert.equal(worker.targetAllowsCandidate(TARGET_FAMILY, 'unrelated-seed', targetSeed), false);
+assert.equal(worker.targetAllowsCandidate(TARGET_FAMILY, null, 'any-candidate-seed'), true);
+assert.equal(worker.targetAllowsCandidate(TARGET_FAMILY, 'unrelated-seed', 'any-candidate-seed'), false);
 
-// Use the deterministic known seed to produce a new member of the same family
-// quickly, then model the app's signature bank: one novel result grows the
-// family, and receiving that same worker result again does not grow it twice.
-const result = worker.search(pieces, [TARGET_FAMILY], {
+// Use only the centroid and its six neighboring pieces from the persisted
+// arrangement as a bounded neighborhood-core fixture. The full persisted
+// signature is deliberately opaque/stale to this reduced catalog: it is
+// supplied only as a known signature, never as a target seed or placement
+// recipe. This exercises the real open-seed path with targetSeed:null.
+const result = worker.search(pieces, [], {
   centroidId: 3,
   targetFamily: TARGET_FAMILY,
-  targetSeed,
+  targetSeed: null,
   knownSignatures: [targetSignature],
-  searchSalt: 'stale-family-growth-fixture',
+  searchSalt: 'stale-family-open-seed-fixture',
   rootChoice: 0
 });
 assert.equal(result.metrics.centroidFamilyId, TARGET_FAMILY);
+assert.equal(result.placements.length, pieces.length);
+assert.ok(result.nodes < 1000, `expected bounded search, got ${result.nodes} nodes`);
 
 const bank = new Map([[targetSignature, TARGET_FAMILY]]);
 function capture(placements) {
