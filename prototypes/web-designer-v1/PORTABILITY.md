@@ -43,6 +43,43 @@ Any browser automation tool can use the same contract:
 
 No Codex-specific browser API, tab ID, or debug port is required. Do not assume a Chrome CDP port is interchangeable with Firefox: use Playwright-managed Firefox or the environment's supported WebDriver/BiDi path for Firefox, and reserve CDP/extension attachment for Chromium-family browsers.
 
+### Playwright smoke path
+
+Claude Code can use its own Playwright installation; it does not need the
+Puppeteer dependency used by the legacy smoke script:
+
+```js
+const { chromium } = require('playwright');
+const browser = await chromium.launch({ headless: true });
+const page = await browser.newPage();
+await page.goto('http://127.0.0.1:5174/', { waitUntil: 'domcontentloaded' });
+await page.locator('#board').waitFor();
+console.log(await page.locator('#presetName').textContent());
+await browser.close();
+```
+
+For an existing Chromium/Chrome session, Playwright's
+`chromium.connectOverCDP('http://127.0.0.1:9222')` can attach when that
+browser was deliberately launched with a remote-debugging endpoint. That
+endpoint is a browser-automation concern, not an app setting. Only one agent
+should mutate a shared tab at a time; otherwise clicks, URL state, and the
+search worker can race.
+
+### LAN and state handoff
+
+The server binds to all interfaces for LAN use. On Windows, allow inbound TCP
+5174 through the host firewall only on the intended private network, then give
+the other computer the host's private address. The target machine must import
+the JSON export separately: browser `localStorage` is scoped to the browser
+profile and origin, so simply opening the same LAN URL does not expose the
+origin bank from the first machine.
+
+Useful official automation references:
+
+- [Playwright browser support](https://playwright.dev/docs/browsers)
+- [Playwright `connectOverCDP`](https://playwright.dev/docs/api/class-browsertype#browser-type-connect-over-cdp)
+- [Firefox Remote Agent protocols](https://firefox-source-docs.mozilla.org/remote/index.html)
+
 ## Smoke test
 
 With `npm run serve` running in another terminal:
