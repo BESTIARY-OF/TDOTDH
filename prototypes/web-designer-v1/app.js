@@ -823,12 +823,9 @@ function indexSnapshotBatch(limit = SNAPSHOT_INDEX_BATCH) {
     changed = true;
   }
   if (changed) {
-    for (const snapshot of indexed) {
-      const stored = app.presetData.snapshots?.find(entry => entry.signature === snapshot.signature);
-      if (stored && !stored.summary) stored.summary = snapshot.summary;
-    }
-    app.presetData.snapshotIndexVersion = SNAPSHOT_INDEX_VERSION;
-    persistPresetStore();
+    // Indexing is an in-memory concern. Persisting every hydrated summary
+    // made a large bank rewrite itself during reload and could exhaust the
+    // localStorage quota before a newly found arrangement was saved.
   }
   return app.snapshotIndexCursor < app.snapshots.length;
 }
@@ -843,13 +840,13 @@ function persistSnapshots(snapshotEntry = null) {
     // whole bank instead of the one new result.
     if (!Array.isArray(app.presetData.snapshots)) app.presetData.snapshots = [];
     if (snapshotEntry) {
-      const entry = { signature: snapshotEntry.signature, nodes: Number(snapshotEntry.nodes) || 0, summary: snapshotEntry.summary || null };
+      const entry = { signature: snapshotEntry.signature, nodes: Number(snapshotEntry.nodes) || 0 };
       if (!app.persistedSnapshotSignatures.has(entry.signature)) {
         app.presetData.snapshots.push(entry);
         app.persistedSnapshotSignatures.add(entry.signature);
       }
     } else {
-      app.presetData.snapshots = app.snapshots.map(snapshot => ({ signature: snapshot.signature || snapshotSignature(snapshot.placements), nodes: Number(snapshot.nodes) || 0, summary: snapshotSummary(snapshot) }));
+      app.presetData.snapshots = app.snapshots.map(snapshot => ({ signature: snapshot.signature || snapshotSignature(snapshot.placements), nodes: Number(snapshot.nodes) || 0 }));
       app.persistedSnapshotSignatures = new Set(app.presetData.snapshots.map(snapshot => snapshot.signature));
     }
     app.presetData.snapshotIndexVersion = SNAPSHOT_INDEX_VERSION;
