@@ -31,7 +31,7 @@ const ACTIVE_PRESET_STORAGE_KEY = 'tdotdh-bestiary-active-preset-v1';
 const PRESET_ID_PREFIX = 'SEDLEC-00Q_ISLAND-';
 const PRESET_NAME = 'The Opinionated Set';
 const PRESET_TRANSFORMS = ['fixed', 'rotate-90', 'rotate-180', 'rotate-270', 'flip-x', 'flip-y', 'flip-xy'];
-const app = { pieces: [], selectedId: 3, centroidId: 3, preset: null, presetData: null, presetStore: null, placements: null, snapshots: [], selectedFamily: null, arrangementPinned: false, arrangementDisplayLimit: 24, lastFamilySelections: new Map(), familySteering: new Map(), familySteeringPass: 0, positionPreferences: new Map(), positionLocks: new Map(), preferenceEnabled: false, preferenceMode: 'rank', familySort: 'best', arrangementSort: 'best', neighborBandFilter: null, searchHints: false, searchStrategy: 'balanced', neighborTarget: null, coastBias: 1, gravityBias: 1, inletBias: 1, sidebarMode: 'pieces', topView: 'solver', nodes: 0, totalNodes: 0, completedPasses: 0, lastPersistedNodes: 0, progressEstimate: 'banked lower bound', solving: false, continuous: false, pass: 0, catalogCount: 100, searchWorker: null, searchTimer: null };
+const app = { pieces: [], selectedId: 3, centroidId: 3, preset: null, presetData: null, presetStore: null, placements: null, snapshots: [], snapshotSignatures: new Set(), recentSnapshotSignatures: [], persistedSnapshotSignatures: new Set(), selectedFamily: null, arrangementPinned: false, arrangementDisplayLimit: 24, lastFamilySelections: new Map(), familySteering: new Map(), familySteeringPass: 0, positionPreferences: new Map(), positionLocks: new Map(), preferenceEnabled: false, preferenceMode: 'rank', familySort: 'best', arrangementSort: 'best', neighborBandFilter: null, searchHints: false, searchStrategy: 'balanced', neighborTarget: null, coastBias: 1, gravityBias: 1, inletBias: 1, sidebarMode: 'pieces', topView: 'solver', nodes: 0, totalNodes: 0, completedPasses: 0, lastPersistedNodes: 0, progressEstimate: 'banked lower bound', solving: false, continuous: false, pass: 0, catalogCount: 100, searchWorker: null, searchTimer: null, snapshotIndexCursor: 0, snapshotIndexTimer: null };
 const SNAPSHOT_STORAGE_KEY = 'tdotdh-bestiary-snapshots-v5';
 const COLOR_STORAGE_KEY = 'tdotdh-bestiary-piece-colors-v1';
 const POSITION_PREFERENCE_STORAGE_KEY = 'tdotdh-bestiary-position-preferences-v1';
@@ -41,6 +41,9 @@ const SEARCH_PROGRESS_STORAGE_KEY = 'tdotdh-bestiary-search-progress-v1';
 const PORTABLE_EXPORT_SCHEMA = 'tdotdh-portable-export/v1';
 const CATALOG_RELEASE = 'web-designer-v1-source-shapes-v1';
 const URL_STATE_VERSION = '1';
+const WORKER_SIGNATURE_LIMIT = 256;
+const SNAPSHOT_INDEX_VERSION = 2;
+const SNAPSHOT_INDEX_BATCH = 32;
 
 function defaultPresetDefinition() {
   return { id: 'SEDLEC-00Q_ISLAND-001', name: PRESET_NAME, catalog: 'TDOTDH-100', centroidId: 3, maxModifiedPieces: 3, pieces: PIECE_IDS.map(id => ({ permutation: id, transform: LOCKS[id] || 'fixed' })) };
@@ -170,7 +173,7 @@ function importPortableExport(manifest) {
   app.presetStore.presets[definition.id] = record; app.presetStore.activeId = definition.id; app.presetStore.nextIndex = Math.max(Number(app.presetStore.nextIndex) || 2, Number(definition.id.match(/-(\d+)$/)?.[1] || 0) + 1);
   app.preset = definition; app.presetData = record; app.centroidId = definition.centroidId; app.selectedId = definition.centroidId;
   if (dynamic.colors && typeof dynamic.colors === 'object') try { localStorage.setItem(COLOR_STORAGE_KEY, JSON.stringify(dynamic.colors)); } catch (error) { console.warn('Imported colors could not be saved.', error); }
-  app.pieces = createPieces(); app.snapshots = []; app.placements = null; app.selectedFamily = null; app.arrangementPinned = false; app.positionPreferences = new Map(); app.positionLocks = new Map(); app.familySteering = new Map();
+  app.pieces = createPieces(); app.snapshots = []; app.snapshotSignatures = new Set(); app.recentSnapshotSignatures = []; app.persistedSnapshotSignatures = new Set(); app.placements = null; app.selectedFamily = null; app.arrangementPinned = false; app.positionPreferences = new Map(); app.positionLocks = new Map(); app.familySteering = new Map();
   app.familySort = 'best'; app.arrangementSort = 'best'; app.neighborBandFilter = null; app.preferenceEnabled = false; app.preferenceMode = 'rank'; app.searchHints = false; app.searchStrategy = 'balanced'; app.neighborTarget = null; app.coastBias = 1; app.gravityBias = 1; app.inletBias = 1;
   restoreSearchSettings(); restorePositionPreferences(); restorePositionLocks(); restoreFamilySteering(); restoreSnapshots(); restoreSearchProgress(); app.placements = app.snapshots[0]?.placements || null; persistPresetStore(); persistPieceColors();
   renderPresetIdentity(); renderPieceList(); renderBoard(); renderInspector(); renderSnapshots(); renderSidebarMode(); if (app.placements) updateArrangementSummary(app.snapshots[0].metrics); toast(`${definition.id} imported${manifest.dynamic ? ' with saved bank' : ' as preset only'}`); return true;
@@ -208,7 +211,7 @@ function forkPreset(patch) {
   stopContinuousSearch('Search paused before preset fork');
   persistPresetStore();
   const id = nextPresetId(); next.id = id;
-  app.preset = next; app.presetData = presetRecord(next, { searchSettings: app.presetData?.searchSettings }); app.presetStore.presets[id] = app.presetData; app.centroidId = Number(next.centroidId); app.selectedId = app.centroidId; app.pieces = createPieces(); app.snapshots = []; app.placements = null; app.totalNodes = 0; app.nodes = 0; app.completedPasses = 0; app.progressEstimate = 'new preset'; app.lastPersistedNodes = 0; app.selectedFamily = null; app.arrangementPinned = false; app.positionPreferences = new Map(); app.positionLocks = new Map(); app.familySteering = new Map(); app.sidebarMode = 'pieces'; persistPresetStore(); renderPresetIdentity(); renderPieceList(); renderBoard(); renderInspector(); renderSnapshots(); renderSidebarMode(); toast(`${next.name} forked as ${id}`); return true;
+  app.preset = next; app.presetData = presetRecord(next, { searchSettings: app.presetData?.searchSettings }); app.presetStore.presets[id] = app.presetData; app.centroidId = Number(next.centroidId); app.selectedId = app.centroidId; app.pieces = createPieces(); app.snapshots = []; app.snapshotSignatures = new Set(); app.recentSnapshotSignatures = []; app.persistedSnapshotSignatures = new Set(); app.placements = null; app.totalNodes = 0; app.nodes = 0; app.completedPasses = 0; app.progressEstimate = 'new preset'; app.lastPersistedNodes = 0; app.selectedFamily = null; app.arrangementPinned = false; app.positionPreferences = new Map(); app.positionLocks = new Map(); app.familySteering = new Map(); app.sidebarMode = 'pieces'; persistPresetStore(); renderPresetIdentity(); renderPieceList(); renderBoard(); renderInspector(); renderSnapshots(); renderSidebarMode(); toast(`${next.name} forked as ${id}`); return true;
 }
 function renderPresetIdentity() { document.querySelectorAll('#presetName').forEach(node => { node.textContent = app.preset?.name || PRESET_NAME; }); const count = document.querySelector('#presetPieceCount'); if (count) count.textContent = activePieceIds().length; const centroidLabel = document.querySelector('#centroidLabel'); if (centroidLabel) centroidLabel.textContent = `#${String(activeCentroidId()).padStart(2, '0')}`; const subtitle = document.querySelector('#stageSubtitle'); if (subtitle && !app.placements) subtitle.textContent = `No rectangle is prescribed. Find a dense connected packing with zero internal holes and #${String(activeCentroidId()).padStart(2, '0')} away from every coast.`; }
 // One-time recovery seed for the arrangements captured before persistence was
@@ -396,7 +399,9 @@ function configuredPreference() {
 function activePreferences() { return app.preferenceEnabled ? configuredPreferences() : []; }
 function preferenceMatchCount(snapshot, preferences = activePreferences()) {
   if (!preferences.length) return 0;
-  const metrics = snapshot.metrics || fieldMetrics(snapshot.placements);
+  const directions = snapshot.directions || snapshot.metrics?.directions;
+  if (directions) return preferences.reduce((count, preference) => count + ((directions[preference.pieceId] || []).includes(preference.direction) ? 1 : 0), 0);
+  const metrics = snapshotMetrics(snapshot);
   return preferences.reduce((count, preference) => count + (pieceDirections(metrics, preference.pieceId).includes(preference.direction) ? 1 : 0), 0);
 }
 function savedPreferenceMatchCount(snapshot) { return preferenceMatchCount(snapshot, configuredPreferences()); }
@@ -405,7 +410,8 @@ function preferenceMatches(snapshot) {
   return !preferences.length || preferenceMatchCount(snapshot) === preferences.length;
 }
 function arrangementSortMetric(snapshot) {
-  const metrics = snapshot.metrics || fieldMetrics(snapshot.placements), hintMatches = savedPreferenceMatchCount(snapshot);
+  const metrics = snapshotSummary(snapshot), hintMatches = savedPreferenceMatchCount(snapshot);
+  if (!metrics) return { primary: Infinity, secondary: Infinity };
   if (app.arrangementSort === 'hints') return { primary: -hintMatches, secondary: metrics.score };
   if (app.arrangementSort === 'coast') return { primary: metrics.perimeter, secondary: metrics.score };
   if (app.arrangementSort === 'density') return { primary: -metrics.density, secondary: metrics.score };
@@ -451,7 +457,7 @@ function arrangementVariantGroups(snapshots) {
 }
 function familySortMetric(snapshots) {
   const ordered = snapshots.length ? [snapshots[0]] : [];
-  const metrics = ordered[0] ? snapshotMetrics(ordered[0]) : null;
+  const metrics = ordered[0] ? snapshotSummary(ordered[0]) : null;
   if (!metrics) return { primary: Infinity, secondary: Infinity };
   let primary, secondary;
   if (app.familySort === 'coast') { primary = metrics.perimeter; secondary = metrics.score; }
@@ -543,7 +549,7 @@ function persistFamilySteering() {
 function restoreSearchProgress() {
   const bankedNodes = app.snapshots.reduce((sum, snapshot) => sum + (Number(snapshot.nodes) || 0), 0);
   try {
-    const saved = app.presetData ? app.presetData.progress : JSON.parse(localStorage.getItem(SEARCH_PROGRESS_STORAGE_KEY) || 'null');
+    const sidecar = readJsonStorage(SEARCH_PROGRESS_STORAGE_KEY, null), saved = sidecar?.presetId === app.preset?.id ? sidecar : app.presetData?.progress;
     if (saved && typeof saved === 'object') {
       app.totalNodes = Math.max(bankedNodes, Number(saved.totalNodes) || 0);
       app.completedPasses = Math.max(0, Number(saved.completedPasses) || 0);
@@ -563,20 +569,15 @@ function restoreSearchProgress() {
   app.lastPersistedNodes = app.totalNodes;
 }
 function persistSearchProgress(exact = false) {
-  try { const value = { totalNodes: app.totalNodes, completedPasses: app.completedPasses, exact, updatedAt: Date.now() }; app.presetData.progress = value; persistPresetStore(); localStorage.setItem(SEARCH_PROGRESS_STORAGE_KEY, JSON.stringify(value)); app.lastPersistedNodes = app.totalNodes; } catch (error) { console.warn('The search progress could not be saved.', error); }
-}
-function familySteeringEntries(orderedFamilies = []) {
-  const known = new Set(orderedFamilies.map(([family]) => family));
-  return [...app.familySteering.entries()].filter(([familyId, setting]) => known.has(familyId) && setting.enabled).map(([familyId, setting]) => ({ familyId, weight: Math.min(5, Math.max(.1, Number(setting.weight) || 1)), threads: Math.max(1, Math.round(Math.min(5, Math.max(.1, Number(setting.weight) || 1)))) }));
-}
-function nextFamilySteeringTarget(orderedFamilies) {
-  const entries = familySteeringEntries(orderedFamilies), schedule = [];
-  entries.forEach(entry => { for (let index = 0; index < entry.threads; index++) schedule.push({ familyId: entry.familyId, threadIndex: index }); });
-  if (!schedule.length) return null;
-  const scheduleIndex = app.familySteeringPass % schedule.length, round = Math.floor(app.familySteeringPass / schedule.length), slot = schedule[scheduleIndex]; app.familySteeringPass += 1;
-  const familyId = slot.familyId;
-  const snapshot = app.snapshots.find(item => snapshotMetrics(item).centroidFamilyId === familyId);
-  return snapshot ? { familyId, seed: snapshotMetrics(snapshot).centroidSeed, threadIndex: slot.threadIndex, round, searchSalt: `${familyId}:thread-${slot.threadIndex}:round-${round}` } : null;
+  try {
+    const value = { totalNodes: app.totalNodes, completedPasses: app.completedPasses, exact, updatedAt: Date.now() };
+    app.presetData.progress = value;
+    // Progress changes frequently during a pass. Keep them in a small
+    // preset-scoped sidecar so a 2,800-entry snapshot bank is not serialized
+    // for every 5,000 nodes.
+    localStorage.setItem(SEARCH_PROGRESS_STORAGE_KEY, JSON.stringify({ presetId: app.preset?.id, ...value }));
+    app.lastPersistedNodes = app.totalNodes;
+  } catch (error) { console.warn('The search progress could not be saved.', error); }
 }
 function defaultPieceColor(id) { return COLORS[activePieceIds().indexOf(id)] || '#9aafcc'; }
 function createPieces() {
@@ -713,25 +714,104 @@ function snapshotSignature(placements) {
   const minX = Math.min(...cells.map(c => c.x)), minY = Math.min(...cells.map(c => c.y));
   return [...placements].sort((a, b) => a.id - b.id).map(p => `${p.id}:${p.cells.map(c => `${c.x - minX},${c.y - minY}`).sort().join(';')}`).join('|');
 }
+function rebuildSnapshotSignatureIndex() {
+  app.snapshotSignatures = new Set(app.snapshots.map(snapshot => snapshot.signature || snapshotSignature(snapshot.placements)));
+  app.recentSnapshotSignatures = [...app.snapshotSignatures].slice(-WORKER_SIGNATURE_LIMIT);
+  app.persistedSnapshotSignatures = new Set((app.presetData?.snapshots || []).map(snapshot => snapshot.signature).filter(Boolean));
+}
+function registerSnapshotSignature(signature) {
+  app.snapshotSignatures.add(signature);
+  app.recentSnapshotSignatures.push(signature);
+  if (app.recentSnapshotSignatures.length > WORKER_SIGNATURE_LIMIT) app.recentSnapshotSignatures.splice(0, app.recentSnapshotSignatures.length - WORKER_SIGNATURE_LIMIT);
+}
+function workerKnownSignatures() {
+  // The worker's novelty list is advisory. The complete main-thread index is
+  // the canonical duplicate gate, so this payload stays bounded as the bank grows.
+  return app.recentSnapshotSignatures.slice(-WORKER_SIGNATURE_LIMIT);
+}
+function seedPreviewData(metrics) {
+  const centroidId = activeCentroidId(), familyIds = new Set([centroidId]);
+  metrics.cells.filter(cell => metrics.map.get(key(cell.x, cell.y)) === centroidId).forEach(cell => adjacent(cell).forEach(next => {
+    const id = metrics.map.get(key(next.x, next.y));
+    if (id && id !== centroidId) familyIds.add(id);
+  }));
+  const visibleCells = metrics.cells.filter(cell => familyIds.has(metrics.map.get(key(cell.x, cell.y))));
+  if (!visibleCells.length) return null;
+  const minX = Math.min(...visibleCells.map(cell => cell.x)), maxX = Math.max(...visibleCells.map(cell => cell.x));
+  const minY = Math.min(...visibleCells.map(cell => cell.y)), maxY = Math.max(...visibleCells.map(cell => cell.y));
+  return { width: maxX - minX + 1, height: maxY - minY + 1, cells: visibleCells.map(cell => ({ id: metrics.map.get(key(cell.x, cell.y)), x: cell.x - minX, y: cell.y - minY })) };
+}
+function snapshotSummaryFromMetrics(metrics) {
+  if (!metrics) return null;
+  const directions = {};
+  activePieceIds().filter(id => id !== activeCentroidId()).forEach(id => { directions[id] = pieceDirections(metrics, id); });
+  return { version: SNAPSHOT_INDEX_VERSION, familyInfo: { family: metrics.centroidFamily, seed: metrics.centroidSeed, id: metrics.centroidFamilyId, neighborCount: metrics.centroidNeighborCount }, width: metrics.width, height: metrics.height, area: metrics.area, perimeter: metrics.perimeter, density: metrics.density, enclosure: metrics.enclosure, centroidCoast: metrics.centroidCoast, centroidEdgeCoast: metrics.centroidEdgeCoast, centroidCornerCoast: metrics.centroidCornerCoast, centroidFamily: metrics.centroidFamily, centroidFamilyId: metrics.centroidFamilyId, centroidSeed: metrics.centroidSeed, centroidNeighborCount: metrics.centroidNeighborCount, centerSquareDistance: metrics.centerSquareDistance, centroidSquareOffset: metrics.centroidSquareOffset, centerOffset: metrics.centerOffset, radialVariance: metrics.radialVariance, gravityVariance: metrics.gravityVariance, gravityOffset: metrics.gravityOffset, gravityTension: metrics.gravityTension, coastMean: metrics.coastMean, score: metrics.score, inletCells: metrics.inletCells, inletEdges: metrics.inletEdges, peninsulaDepth: metrics.peninsulaDepth, nestedPeninsulaDepth: metrics.nestedPeninsulaDepth, terminalChains: metrics.terminalChains, inletRisk: metrics.inletRisk, directions, seedPreview: seedPreviewData(metrics) };
+}
+function hydrateSnapshot(snapshot) {
+  if (snapshot.placements) return true;
+  if (typeof snapshot.signature !== 'string') return false;
+  try {
+    const placements = decodeRecoveredSnapshot(snapshot.signature), area = placements.reduce((sum, placement) => sum + (placement.cells?.length || 0), 0);
+    if (placements.length !== activePieceIds().length || area !== activePieceIds().length * AREA) return false;
+    snapshot.placements = placements;
+    return true;
+  } catch (error) { snapshot.invalid = true; return false; }
+}
 function snapshotMetrics(snapshot) {
-  if (!snapshot.metrics) snapshot.metrics = fieldMetrics(snapshot.placements);
+  if (!snapshot.metrics) {
+    if (!hydrateSnapshot(snapshot)) return null;
+    snapshot.metrics = fieldMetrics(snapshot.placements);
+    if (snapshot.metrics && !snapshot.summary) snapshot.summary = snapshotSummaryFromMetrics(snapshot.metrics);
+    if (snapshot.metrics) snapshot.familyInfo = snapshot.summary?.familyInfo || centroidSeedInfo(snapshot.placements);
+  }
   return snapshot.metrics;
 }
+function snapshotSummary(snapshot) {
+  if (snapshot.summary) return snapshot.summary;
+  if (snapshot.metrics) return snapshot.summary = snapshotSummaryFromMetrics(snapshot.metrics);
+  const metrics = snapshotMetrics(snapshot);
+  return metrics ? snapshot.summary : null;
+}
 function snapshotFamilyInfo(snapshot) {
-  if (!snapshot.familyInfo) snapshot.familyInfo = centroidSeedInfo(snapshot.placements);
-  return snapshot.familyInfo;
+  if (snapshot.familyInfo) return snapshot.familyInfo;
+  const summary = snapshotSummary(snapshot);
+  return snapshot.familyInfo = summary?.familyInfo || null;
 }
-function snapshotFamilyId(snapshot) {
-  const info = snapshotFamilyInfo(snapshot);
-  return info.id || seedFamilyId(info.seed);
+function snapshotFamilyId(snapshot) { return snapshot.familyInfo?.id || snapshot.summary?.centroidFamilyId || snapshotFamilyInfo(snapshot)?.id || null; }
+function indexSnapshotBatch(limit = SNAPSHOT_INDEX_BATCH) {
+  let scanned = 0, changed = false;
+  while (app.snapshotIndexCursor < app.snapshots.length && scanned < limit) {
+    const snapshot = app.snapshots[app.snapshotIndexCursor++]; scanned += 1;
+    if (snapshot.summary) continue;
+    const metrics = snapshotMetrics(snapshot);
+    if (!metrics) continue;
+    snapshot.summary = snapshotSummaryFromMetrics(metrics); snapshot.familyInfo = snapshot.summary.familyInfo; snapshot.directions = snapshot.summary.directions; snapshot.metrics = null;
+    if (snapshot.placements !== app.placements) snapshot.placements = null;
+    changed = true;
+  }
+  if (changed) persistSnapshots();
+  return app.snapshotIndexCursor < app.snapshots.length;
 }
-function persistSnapshots() {
+function scheduleSnapshotIndexing() {
+  if (app.snapshotIndexTimer || app.snapshotIndexCursor >= app.snapshots.length) return;
+  app.snapshotIndexTimer = setTimeout(() => { app.snapshotIndexTimer = null; const pending = indexSnapshotBatch(); renderSnapshots(); if (pending) scheduleSnapshotIndexing(); }, 0);
+}
+function persistSnapshots(snapshotEntry = null) {
   try {
-    // Store one normalized signature per arrangement. Keeping the full cell
-    // objects here and again inside the active preset needlessly doubles the
-    // localStorage footprint once the overnight bank reaches hundreds.
-    const value = app.snapshots.map(snapshot => ({ signature: snapshot.signature || snapshotSignature(snapshot.placements), nodes: snapshot.nodes || 0 }));
-    app.presetData.snapshots = value;
+    // Keep the compact bank append-oriented. Rebuilding a second mapped copy
+    // of every arrangement on each capture made the main thread grow with the
+    // whole bank instead of the one new result.
+    if (!Array.isArray(app.presetData.snapshots)) app.presetData.snapshots = [];
+    if (snapshotEntry) {
+      const entry = { signature: snapshotEntry.signature, nodes: Number(snapshotEntry.nodes) || 0 };
+      if (!app.persistedSnapshotSignatures.has(entry.signature)) {
+        app.presetData.snapshots.push(entry);
+        app.persistedSnapshotSignatures.add(entry.signature);
+      }
+    } else {
+      app.presetData.snapshots = app.snapshots.map(snapshot => ({ signature: snapshot.signature || snapshotSignature(snapshot.placements), nodes: Number(snapshot.nodes) || 0 }));
+      app.persistedSnapshotSignatures = new Set(app.presetData.snapshots.map(snapshot => snapshot.signature));
+    }
     // The preset bank is now the canonical snapshot store. Older builds also
     // wrote this same index to SNAPSHOT_STORAGE_KEY, doubling the storage and
     // parse cost on every reload. Remove that redundant copy only after the
@@ -763,9 +843,14 @@ function restoreSnapshots() {
       if (placements.length !== activePieceIds().length || area !== activePieceIds().length * AREA) return null;
       return { placements, signature: snapshot.signature || snapshotSignature(placements), metrics: null, familyInfo: null, nodes: Number(snapshot.nodes) || 0 };
     }).filter(Boolean);
+    rebuildSnapshotSignatureIndex();
     if (needsCompaction || hasLegacyCopy) persistSnapshots();
   } catch (error) {
     app.snapshots = [];
+    app.snapshotSignatures = new Set();
+    app.recentSnapshotSignatures = [];
+    app.persistedSnapshotSignatures = new Set();
+    rebuildSnapshotSignatureIndex();
     console.warn('The saved bestiary could not be loaded.', error);
   }
 }
@@ -777,12 +862,13 @@ function updateArrangementSummary(metrics, label = 'Best field') {
 }
 function addSnapshot(placements, nodes = 0) {
   const signature = snapshotSignature(placements);
-  if (app.snapshots.some(snapshot => snapshot.signature === signature)) return false;
+  if (app.snapshotSignatures.has(signature)) return false;
   const metrics = fieldMetrics(placements);
   if (!metrics || metrics.holes !== 0 || metrics.centroidEdgeCoast) return false;
   app.snapshots.push({ placements, signature, metrics, nodes });
+  registerSnapshotSignature(signature);
   app.snapshots.sort((a, b) => a.metrics.score - b.metrics.score);
-  persistSnapshots();
+  persistSnapshots({ signature, nodes });
   const familyId = metrics.centroidFamilyId, piecesView = app.sidebarMode === 'pieces', familyView = app.sidebarMode === 'families', followsSelectedFamily = familyView && !app.arrangementPinned && (!app.selectedFamily || app.selectedFamily === familyId), shouldFollow = piecesView || followsSelectedFamily;
   if (shouldFollow) {
     app.placements = placements;
@@ -1130,8 +1216,13 @@ function launchSearchPass() {
   const families = new Map();
   app.snapshots.forEach(snapshot => { const familyId = snapshotFamilyId(snapshot); if (!families.has(familyId)) families.set(familyId, []); families.get(familyId).push(snapshot); });
   const orderedFamilies = [...families.entries()].map(([family, snapshots]) => [family, orderedSnapshots(snapshots)]).filter(([, snapshots]) => snapshots.length).sort((a, b) => { const aMetric = familySortMetric(a[1]), bMetric = familySortMetric(b[1]); return aMetric.primary - bMetric.primary || aMetric.secondary - bMetric.secondary; });
-  const target = app.searchStrategy === 'breadth' ? null : nextFamilySteeringTarget(orderedFamilies), knownCentroidFamilies = [...families.keys()];
-  worker.postMessage({ pieces: app.pieces, centroidId: activeCentroidId(), knownCentroidFamilies, knownSignatures: app.snapshots.map(snapshot => snapshot.signature || snapshotSignature(snapshot.placements)), searchHints: app.searchHints, searchStrategy: app.searchStrategy, targetNeighborCount: app.neighborTarget, targetFamily: target?.familyId || null, targetSeed: target?.seed || null, searchSalt: target?.searchSalt || `open:pass-${app.pass}`, rootChoice: target?.threadIndex || 0, positionPreferences: Object.fromEntries(configuredPreferences().map(preference => [preference.pieceId, preference.direction])), positionLocks: Object.fromEntries(app.positionLocks.entries()), coastBias: app.coastBias, gravityBias: app.gravityBias, inletBias: app.inletBias });
+  const familySeeds = Object.fromEntries(orderedFamilies.map(([family, snapshots]) => [family, snapshotMetrics(snapshots[0]).centroidSeed]));
+  const steeringPass = app.searchStrategy === 'breadth'
+    ? { target: null, nextPass: app.familySteeringPass }
+    : TDOTDHFamilySteering.targetForPass(app.familySteering, orderedFamilies.map(([family]) => family), familySeeds, app.familySteeringPass);
+  app.familySteeringPass = steeringPass.nextPass;
+  const target = steeringPass.target, knownCentroidFamilies = [...families.keys()];
+  worker.postMessage({ pieces: app.pieces, centroidId: activeCentroidId(), knownCentroidFamilies, knownSignatures: workerKnownSignatures(), searchHints: app.searchHints, searchStrategy: app.searchStrategy, targetNeighborCount: app.neighborTarget, targetFamily: target?.familyId || null, targetSeed: target?.seed || null, searchSalt: target?.searchSalt || `open:pass-${app.pass}`, rootChoice: target?.threadIndex || 0, positionPreferences: Object.fromEntries(configuredPreferences().map(preference => [preference.pieceId, preference.direction])), positionLocks: Object.fromEntries(app.positionLocks.entries()), coastBias: app.coastBias, gravityBias: app.gravityBias, inletBias: app.inletBias });
 }
 function solve() { if (app.continuous) { stopContinuousSearch(); return; } app.continuous = true; app.pass = 0; app.familySteeringPass = 0; setSearchButton(); document.querySelector('#searchStatus').textContent = 'Growing connected candidates'; showSearchBoard(); launchSearchPass(); }
 function resetApp() { if (app.searchWorker) app.searchWorker.terminate(); if (app.searchTimer) clearTimeout(app.searchTimer); app.searchWorker = null; app.searchTimer = null; app.solving = false; app.continuous = false; app.sidebarMode = 'pieces'; app.selectedFamily = null; app.arrangementPinned = false; app.placements = app.snapshots[0]?.placements || null; app.nodes = app.totalNodes; app.pass = 0; document.querySelector('#solveButton').disabled = false; document.querySelector('#solveButton').innerHTML = '<span class="spark">✦</span> Find a new arrangement'; document.querySelector('#searchStatus').textContent = app.snapshots.length ? `Ready to search · ${app.snapshots.length} banked` : 'Ready to search'; document.querySelector('#arrangementLabel').innerHTML = 'Variable field <span class="divider">/</span> source-locked'; document.querySelector('#stageTitle').textContent = 'Search the open field.'; document.querySelector('#stageSubtitle').textContent = `No rectangle is prescribed. Find a dense connected packing with zero internal holes and #${String(activeCentroidId()).padStart(2, '0')} away from every coast.`; renderBoard(); renderSnapshots(); renderSidebarMode(); if (app.placements) updateArrangementSummary(app.snapshots[0].metrics); persistUrlState(); }
