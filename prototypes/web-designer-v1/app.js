@@ -42,6 +42,7 @@ const PORTABLE_EXPORT_SCHEMA = 'tdotdh-portable-export/v1';
 const CATALOG_RELEASE = 'web-designer-v1-source-shapes-v1';
 const URL_STATE_VERSION = '1';
 const WORKER_SIGNATURE_LIMIT = 256;
+const WORKER_SIGNATURE_BYTE_LIMIT = 120000;
 const SNAPSHOT_INDEX_VERSION = 2;
 const SNAPSHOT_INDEX_BATCH = 32;
 
@@ -743,7 +744,14 @@ function registerSnapshotSignature(signature) {
 function workerKnownSignatures() {
   // The worker's novelty list is advisory. The complete main-thread index is
   // the canonical duplicate gate, so this payload stays bounded as the bank grows.
-  return app.recentSnapshotSignatures.slice(-WORKER_SIGNATURE_LIMIT);
+  const recent = app.recentSnapshotSignatures.slice(-WORKER_SIGNATURE_LIMIT), bounded = [];
+  let bytes = 2;
+  for (let index = recent.length - 1; index >= 0; index--) {
+    const signature = recent[index], nextBytes = JSON.stringify(signature).length + (bounded.length ? 1 : 0);
+    if (bounded.length && bytes + nextBytes > WORKER_SIGNATURE_BYTE_LIMIT) break;
+    bounded.push(signature); bytes += nextBytes;
+  }
+  return bounded.reverse();
 }
 function seedPreviewData(metrics) {
   const centroidId = activeCentroidId(), familyIds = new Set([centroidId]);
