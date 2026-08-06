@@ -4,10 +4,12 @@ Simple script to load the page and capture console errors.
 Uses selenium if available, otherwise just opens in default browser.
 """
 
+import os
 import sys
 import time
 
 try:
+    target_url = os.environ.get('TDOTDH_URL', 'http://127.0.0.1:5174/')
     from selenium import webdriver
     from selenium.webdriver.chrome.options import Options
     from selenium.common.exceptions import WebDriverException
@@ -20,7 +22,7 @@ try:
     chrome_options.add_argument('--no-sandbox')
     
     driver = webdriver.Chrome(options=chrome_options)
-    driver.get('http://localhost:8888/index.html')
+    driver.get(target_url)
     
     time.sleep(3)  # Wait for page to load and execute
     
@@ -41,7 +43,7 @@ try:
 except ImportError:
     print("[ERROR] Selenium not installed. Opening in default browser instead...")
     import webbrowser
-    webbrowser.open('http://localhost:8888/index.html')
+    webbrowser.open(os.environ.get('TDOTDH_URL', 'http://127.0.0.1:5174/'))
     print("Please check the browser console manually and paste errors here.")
     
 except Exception as e:
