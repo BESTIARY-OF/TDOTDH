@@ -7,6 +7,7 @@
     "serve": "python -m http.server 5174 --bind 0.0.0.0",
     "test": "npm run test:browser",
     "test:browser": "node test-browser.js",
+    "test:large-bank": "node test-large-bank.js",
     "test:interop": "playwright test interop-audit.spec.js"
   },
   "keywords": [],
