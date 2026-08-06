@@ -908,7 +908,10 @@ function addSnapshot(placements, nodes = 0) {
   const summary = snapshotSummaryFromMetrics(metrics);
   app.snapshots.push({ placements, signature, metrics, summary, familyInfo: summary.familyInfo, directions: summary.directions, nodes });
   registerSnapshotSignature(signature);
-  app.snapshots.sort((a, b) => a.metrics.score - b.metrics.score);
+  // Hydrated bank entries intentionally keep only their compact summary;
+  // their full metrics are restored lazily when selected. Sort through the
+  // summary so capturing a new result cannot crash on a null `metrics` field.
+  app.snapshots.sort((a, b) => (snapshotSummary(a)?.score ?? Infinity) - (snapshotSummary(b)?.score ?? Infinity));
   persistSnapshots({ signature, nodes, summary });
   const familyId = metrics.centroidFamilyId, piecesView = app.sidebarMode === 'pieces', familyView = app.sidebarMode === 'families', followsSelectedFamily = familyView && !app.arrangementPinned && (!app.selectedFamily || app.selectedFamily === familyId), shouldFollow = piecesView || followsSelectedFamily;
   if (shouldFollow) {
