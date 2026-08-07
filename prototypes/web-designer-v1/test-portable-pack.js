@@ -53,6 +53,10 @@ try {
   assert.equal(manifest.dataset.searchProfile.familySteering['F-0RHDG0U'].weight, 5);
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(outputPath, 'data', 'SEDLEC-00Q_ISLAND-001-bank.json'), 'utf8')), exportRecord);
   for (const file of STATIC_FILES) assert.ok(fs.existsSync(path.join(outputPath, file)), `missing static file ${file}`);
+  const continuity = JSON.parse(fs.readFileSync(path.join(outputPath, 'data', 'agent-continuity.json'), 'utf8'));
+  assert.equal(continuity.agents.find(agent => agent.name === 'GOODALL').status, 'unavailable-after-roster-replacement');
+  assert.equal(continuity.agents.find(agent => agent.name === 'MENDEL').card, '🍍J♣️➡️');
+  assert.equal(continuity.ledgerPolicy.missingThreadMayNotBeReassigned, true);
   assert.match(fs.readFileSync(path.join(outputPath, 'README.md'), 'utf8'), /Import JSON/);
   console.log('portable pack test passed');
 } finally {

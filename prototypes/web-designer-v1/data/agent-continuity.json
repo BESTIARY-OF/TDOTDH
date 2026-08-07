@@ -1,0 +1,104 @@
+{
+  "schema": "tdotdh-agent-continuity/v1",
+  "ledgerPolicy": {
+    "identityIsImmutable": true,
+    "cardIdentityIsImmutable": true,
+    "missingThreadMayNotBeReassigned": true,
+    "replacementRequiresNewIdentity": true,
+    "rosterChangesRequireLifecycleEvent": true
+  },
+  "agents": [
+    {
+      "station": 1,
+      "name": "GOODALL",
+      "card": "🍍2♣️⬅️",
+      "path": "/AS/GOODALL/AS/QADENCE_TESSEL/01/",
+      "domain": "catalog/preset/definition",
+      "status": "unavailable-after-roster-replacement",
+      "sessionId": null,
+      "note": "Original durable identity; never silently alias a replacement to GOODALL."
+    },
+    {
+      "station": 2,
+      "name": "MENDEL",
+      "card": "🍍J♣️➡️",
+      "path": "/AS/MENDEL/AS/QADENCE_TESSEL/02/",
+      "domain": "shape/transforms/orientation/rules",
+      "status": "unavailable-after-roster-replacement",
+      "sessionId": null,
+      "note": "Original durable identity; never silently alias a replacement to MENDEL."
+    },
+    {
+      "station": 3,
+      "name": "NASH",
+      "card": "🍍9♣️➡️",
+      "path": "/AS/NASH/AS/QADENCE_TESSEL/03/",
+      "domain": "grid/geometry/occupancy",
+      "status": "harness-presence-must-be-verified",
+      "sessionId": "019fd5e5-430f-7550-bf03-046ce2299ebe"
+    },
+    {
+      "station": 4,
+      "name": "SAGAN",
+      "card": "🍍9♠️⬅️",
+      "path": "/AS/SAGAN/AS/QADENCE_TESSEL/04/",
+      "domain": "field/validation/metrics",
+      "status": "harness-presence-must-be-verified",
+      "sessionId": null
+    },
+    {
+      "station": 5,
+      "name": "MEITNER",
+      "card": "🍍4♦️➡️",
+      "path": "/AS/MEITNER/AS/QADENCE_TESSEL/05/",
+      "domain": "search/algorithm/steering",
+      "status": "harness-presence-must-be-verified",
+      "sessionId": null
+    },
+    {
+      "station": 6,
+      "name": "PARFIT",
+      "card": "🍍6♦️⬅️",
+      "path": "/AS/PARFIT/AS/QADENCE_TESSEL/06/",
+      "domain": "worker/messaging/runtime",
+      "status": "harness-presence-must-be-verified",
+      "sessionId": null
+    },
+    {
+      "station": 7,
+      "name": "BACON",
+      "card": "🍍2♥️➡️",
+      "path": "/AS/BACON/AS/QADENCE_TESSEL/07/",
+      "domain": "snapshot/persistence/migrations",
+      "status": "harness-presence-must-be-verified",
+      "sessionId": null
+    },
+    {
+      "station": 8,
+      "name": "SCHRODINGER",
+      "card": "🍍🃏🟥⬅️",
+      "path": "/AS/SCHRODINGER/AS/QADENCE_TESSEL/08/",
+      "domain": "family/arrangement/indexing",
+      "status": "harness-presence-must-be-verified",
+      "sessionId": null
+    },
+    {
+      "station": 9,
+      "name": null,
+      "card": "🍍J♦️➡️",
+      "path": "/AS/QADENCE_TESSEL/09/",
+      "domain": "application/state/navigation",
+      "status": "principal-owned",
+      "sessionId": null
+    },
+    {
+      "station": 10,
+      "name": null,
+      "card": "🍍6♠️⬅️",
+      "path": "/AS/QADENCE_TESSEL/10/",
+      "domain": "rendering/preview/ui",
+      "status": "principal-owned",
+      "sessionId": null
+    }
+  ]
+}

@@ -8,6 +8,7 @@ This milestone defines the handoff boundary for another agent or another machine
 | Static class layer | `index.html`, app scripts, styles, source-shape catalog, and the preset definition | The installable TDOTDH application using that island source |
 | Bestiary instance layer | `bestiary-of/QADENCE_TESSEL/of/OTTOBOT` | The phase-space corpus collected by this agent identity: arrangements, progress, steering, settings, and colors |
 | Pack manifest | `pack-manifest.json` | Catalog identity, preset identity, centroid, search profile, bank count, and launch/import instructions |
+| Continuity ledger | `AGENT_CONTINUITY.md`, `data/agent-continuity.json` | Immutable agent/card identities and explicit missing-thread handling |
 
 ## Produce a pack
 

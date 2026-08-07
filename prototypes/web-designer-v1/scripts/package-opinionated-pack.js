@@ -10,7 +10,9 @@ const STATIC_FILES = [
   'app.js',
   'search-worker.js',
   'family-steering.js',
-  'favicon.svg'
+  'favicon.svg',
+  'AGENT_CONTINUITY.md',
+  'data/agent-continuity.json'
 ];
 
 function usage() {
