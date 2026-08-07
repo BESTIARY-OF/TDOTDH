@@ -92,3 +92,7 @@ npm run test:browser
 ```
 
 The smoke test verifies a normal browser boot and the portable DOM contract. It does not assert the presence of another machine's localStorage snapshots.
+
+## Machine-downloadable pack
+
+Use the app's **Method → Export + bank** action, then run the packager described in [PACKAGING.md](PACKAGING.md). The export now serializes the hydrated in-memory bank, including captures restored from IndexedDB, and records the centroid and search profile alongside the arrangements. The packager combines that dynamic instance data with the static app and emits a `pack-manifest.json` for another agent to install.

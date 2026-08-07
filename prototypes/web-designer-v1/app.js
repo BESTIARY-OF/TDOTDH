@@ -229,14 +229,33 @@ async function restoreSnapshotBank() {
   finally { app.snapshotBankLoading = false; }
 }
 function portableExportRecord(includeDynamic = true) {
+  const snapshotEntries = () => (app.snapshots || [])
+    .map(snapshot => ({ signature: snapshot?.signature || (snapshot?.placements ? snapshotSignature(snapshot.placements) : null), nodes: Number(snapshot?.nodes) || 0 }))
+    .filter(snapshot => snapshot.signature);
+  const searchProfile = {
+    ...(app.presetData?.searchSettings || {}),
+    familySteering: app.presetData?.familySteering || {}
+  };
   const manifest = {
     schema: PORTABLE_EXPORT_SCHEMA,
     exportedAt: new Date().toISOString(),
     catalog: { id: app.preset.catalog, release: CATALOG_RELEASE, area: AREA, representativeCount: app.catalogCount },
-    preset: JSON.parse(JSON.stringify(app.preset))
+    preset: JSON.parse(JSON.stringify(app.preset)),
+    pack: {
+      id: 'tdotdh-opinionated-field-guide',
+      kind: includeDynamic ? 'opinionated-preset-and-bank' : 'opinionated-preset',
+      version: 1,
+      centroidId: activeCentroidId(),
+      sourcePresetId: app.preset.id,
+      arrangementCount: includeDynamic ? snapshotEntries().length : 0,
+      searchProfile
+    }
   };
   if (includeDynamic) manifest.dynamic = {
-    snapshots: (app.presetData?.snapshots || []).map(snapshot => ({ signature: snapshot.signature, nodes: Number(snapshot.nodes) || 0 })),
+    // The compact preset record is deliberately emptied after IndexedDB
+    // persistence. Export the hydrated in-memory bank so a portable pack
+    // includes arrangements captured before and after the last reload.
+    snapshots: snapshotEntries(),
     progress: app.presetData?.progress || null,
     positionPreferences: app.presetData?.positionPreferences || {},
     positionLocks: app.presetData?.positionLocks || {},
