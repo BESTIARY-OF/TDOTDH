@@ -20,6 +20,7 @@ const exportRecord = {
     name: 'Opinionated test island',
     centroidId: 3,
     maxModifiedPieces: 3,
+    island: { sourceId: 'SEDLEC-00Q', reference: 'graph-paper-prototype', directionalHints: { 1: 'north', 2: 'east' } },
     pieces: Array.from({ length: 15 }, (_, index) => ({ permutation: index + 1, transform: 'fixed' }))
   },
   pack: {
@@ -45,6 +46,8 @@ try {
   assert.equal(manifest.dataset.provenance.islandOf, 'SEDLEC-00Q');
   assert.equal(manifest.dataset.provenance.bestiaryOf, 'QADENCE_TESSEL');
   assert.equal(manifest.dataset.provenance.collectedBy, 'OTTOBOT');
+  assert.equal(manifest.dataset.reference, 'graph-paper-prototype');
+  assert.equal(manifest.dataset.directionalHints['1'], 'north');
   assert.equal(manifest.bank.arrangementCount, 1);
   assert.equal(manifest.dataset.searchProfile.searchStrategy, 'depth');
   assert.equal(manifest.dataset.searchProfile.familySteering['F-0RHDG0U'].weight, 5);

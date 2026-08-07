@@ -98,6 +98,8 @@ function packagePack(options) {
         bestiaryOf: 'QADENCE_TESSEL',
         collectedBy: 'OTTOBOT'
       },
+      reference: exportRecord.pack?.reference || exportRecord.preset?.island?.reference || 'graph-paper-prototype',
+      directionalHints: exportRecord.pack?.directionalHints || exportRecord.preset?.island?.directionalHints || {},
       catalog: exportRecord.catalog,
       preset: exportRecord.preset,
       centroidId: Number(exportRecord.preset.centroidId),
@@ -137,6 +139,7 @@ function packagePack(options) {
     '',
     `- Catalog: \`${packManifest.dataset.catalog.id}\``,
     `- Island source: \`island-of/${packManifest.dataset.provenance.islandOf}\``,
+    `- Directional hints: \`${packManifest.dataset.reference}\` reference (${Object.keys(packManifest.dataset.directionalHints).length} saved)`,
     `- Bestiary collection: \`bestiary-of/${packManifest.dataset.provenance.bestiaryOf}/of/${packManifest.dataset.provenance.collectedBy}\``,
     `- Preset: \`${packManifest.dataset.preset.id}\``,
     `- Centroid: \`#${String(packManifest.dataset.centroidId).padStart(2, '0')}\``,

@@ -49,11 +49,17 @@ const SNAPSHOT_BANK_DB = 'tdotdh-bestiary-arrangement-bank-v1';
 const SNAPSHOT_BANK_STORE = 'banks';
 
 function defaultPresetDefinition() {
-  return { id: 'SEDLEC-00Q_ISLAND-001', name: PRESET_NAME, catalog: 'TDOTDH-100', centroidId: 3, maxModifiedPieces: 3, pieces: PIECE_IDS.map(id => ({ permutation: id, transform: LOCKS[id] || 'fixed' })) };
+  return { id: 'SEDLEC-00Q_ISLAND-001', name: PRESET_NAME, catalog: 'TDOTDH-100', centroidId: 3, maxModifiedPieces: 3, island: { sourceId: 'SEDLEC-00Q', reference: 'graph-paper-prototype', referenceLabel: 'prototypical island-of/SEDLEC-00Q', directionalHints: {}, use: 'qadence-tessel-space-search' }, pieces: PIECE_IDS.map(id => ({ permutation: id, transform: LOCKS[id] || 'fixed' })) };
 }
 function activePieceIds() { return app.preset?.pieces?.map(piece => Number(piece.permutation)) || PIECE_IDS; }
 function activeCentroidId() { return Number(app.centroidId || app.preset?.centroidId || 3); }
 function presetRecord(definition, data = {}) { return { definition, snapshots: Array.isArray(data.snapshots) ? data.snapshots : [], progress: data.progress && typeof data.progress === 'object' ? data.progress : null, positionPreferences: data.positionPreferences && typeof data.positionPreferences === 'object' ? data.positionPreferences : {}, positionLocks: data.positionLocks && typeof data.positionLocks === 'object' ? data.positionLocks : {}, familySteering: data.familySteering && typeof data.familySteering === 'object' ? data.familySteering : {}, searchSettings: data.searchSettings && typeof data.searchSettings === 'object' ? data.searchSettings : {} }; }
+function ensureIslandMetadata(record) {
+  if (!record?.definition || record.definition.id !== 'SEDLEC-00Q_ISLAND-001') return record;
+  const existing = record.definition.island || {}, directionalHints = existing.directionalHints && Object.keys(existing.directionalHints).length ? existing.directionalHints : record.positionPreferences || {};
+  record.definition.island = { ...existing, sourceId: 'SEDLEC-00Q', reference: 'graph-paper-prototype', referenceLabel: 'prototypical island-of/SEDLEC-00Q', directionalHints, use: 'qadence-tessel-space-search' };
+  return record;
+}
 function readJsonStorage(storageKey, fallback) {
   try {
     const raw = localStorage.getItem(storageKey);
@@ -69,6 +75,7 @@ function initializePresetState() {
   const stored = readJsonStorage(PRESET_STORAGE_KEY, null), storeHasSnapshots = Boolean(stored?.presets && Object.values(stored.presets).some(record => Array.isArray(record?.snapshots) && record.snapshots.length)), legacySnapshots = storeHasSnapshots ? [] : readJsonStorage(SNAPSHOT_STORAGE_KEY, []), legacyProgress = readJsonStorage(SEARCH_PROGRESS_STORAGE_KEY, null), legacyPreferences = readJsonStorage(POSITION_PREFERENCE_STORAGE_KEY, {}), legacyLocks = readJsonStorage(POSITION_LOCK_STORAGE_KEY, {}), legacySteering = readJsonStorage(FAMILY_STEERING_STORAGE_KEY, {});
   const store = stored && typeof stored === 'object' && stored.presets ? stored : { version: 1, activeId: 'SEDLEC-00Q_ISLAND-001', nextIndex: 2, presets: {} };
   if (!store.presets['SEDLEC-00Q_ISLAND-001']) store.presets['SEDLEC-00Q_ISLAND-001'] = presetRecord(defaultPresetDefinition(), { snapshots: Array.isArray(legacySnapshots) ? legacySnapshots : [], progress: legacyProgress, positionPreferences: legacyPreferences, positionLocks: legacyLocks, familySteering: legacySteering });
+  Object.values(store.presets).forEach(ensureIslandMetadata);
   const requestedId = new URLSearchParams(window.location.search).get('preset') || localStorage.getItem(ACTIVE_PRESET_STORAGE_KEY) || store.activeId || 'SEDLEC-00Q_ISLAND-001';
   const activeId = store.presets[requestedId] ? requestedId : 'SEDLEC-00Q_ISLAND-001';
   store.activeId = activeId; store.nextIndex = Math.max(Number(store.nextIndex) || 2, ...Object.keys(store.presets).map(id => Number(id.match(/-(\d+)$/)?.[1]) + 1 || 2));
@@ -236,11 +243,13 @@ function portableExportRecord(includeDynamic = true) {
     ...(app.presetData?.searchSettings || {}),
     familySteering: app.presetData?.familySteering || {}
   };
+  const preset = JSON.parse(JSON.stringify(app.preset));
+  preset.island = { ...(preset.island || {}), sourceId: 'SEDLEC-00Q', reference: 'graph-paper-prototype', referenceLabel: 'prototypical island-of/SEDLEC-00Q', directionalHints: preset.island?.directionalHints && Object.keys(preset.island.directionalHints).length ? preset.island.directionalHints : app.presetData?.positionPreferences || {}, use: 'qadence-tessel-space-search' };
   const manifest = {
     schema: PORTABLE_EXPORT_SCHEMA,
     exportedAt: new Date().toISOString(),
     catalog: { id: app.preset.catalog, release: CATALOG_RELEASE, area: AREA, representativeCount: app.catalogCount },
-    preset: JSON.parse(JSON.stringify(app.preset)),
+    preset,
     pack: {
       id: 'tdotdh-opinionated-field-guide',
       kind: includeDynamic ? 'opinionated-preset-and-bank' : 'opinionated-preset',
@@ -252,6 +261,8 @@ function portableExportRecord(includeDynamic = true) {
       },
       centroidId: activeCentroidId(),
       sourcePresetId: app.preset.id,
+      reference: 'graph-paper-prototype',
+      directionalHints: preset.island.directionalHints,
       arrangementCount: includeDynamic ? snapshotEntries().length : 0,
       searchProfile
     }
@@ -612,7 +623,8 @@ function persistPieceColors() {
 }
 function restorePositionPreferences() {
   try {
-    const saved = app.presetData ? app.presetData.positionPreferences : JSON.parse(localStorage.getItem(POSITION_PREFERENCE_STORAGE_KEY) || '{}');
+    const stored = app.presetData ? app.presetData.positionPreferences : null;
+    const saved = stored && Object.keys(stored).length ? stored : app.preset?.island?.directionalHints || JSON.parse(localStorage.getItem(POSITION_PREFERENCE_STORAGE_KEY) || '{}');
     if (!saved || typeof saved !== 'object') return;
     Object.entries(saved).forEach(([pieceId, direction]) => {
       if (activePieceIds().includes(Number(pieceId)) && Number(pieceId) !== activeCentroidId() && ['north', 'west', 'east', 'south'].includes(direction)) app.positionPreferences.set(Number(pieceId), { direction });
@@ -622,7 +634,15 @@ function restorePositionPreferences() {
   }
 }
 function persistPositionPreferences() {
-  try { const value = Object.fromEntries([...app.positionPreferences.entries()].map(([pieceId, preference]) => [pieceId, preference.direction])); app.presetData.positionPreferences = value; persistPresetStore(); localStorage.setItem(POSITION_PREFERENCE_STORAGE_KEY, JSON.stringify(value)); } catch (error) { console.warn('The placement preferences could not be saved.', error); }
+  try {
+    const value = Object.fromEntries([...app.positionPreferences.entries()].map(([pieceId, preference]) => [pieceId, preference.direction]));
+    app.presetData.positionPreferences = value;
+    if (app.preset?.island?.sourceId === 'SEDLEC-00Q') {
+      app.preset.island = { ...app.preset.island, directionalHints: value };
+      app.presetData.definition = app.preset;
+    }
+    persistPresetStore(); localStorage.setItem(POSITION_PREFERENCE_STORAGE_KEY, JSON.stringify(value));
+  } catch (error) { console.warn('The placement preferences could not be saved.', error); }
 }
 function restorePositionLocks() {
   try {
