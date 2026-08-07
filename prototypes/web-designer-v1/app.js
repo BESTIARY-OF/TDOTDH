@@ -245,6 +245,11 @@ function portableExportRecord(includeDynamic = true) {
       id: 'tdotdh-opinionated-field-guide',
       kind: includeDynamic ? 'opinionated-preset-and-bank' : 'opinionated-preset',
       version: 1,
+      provenance: {
+        islandOf: 'SEDLEC-00Q',
+        bestiaryOf: 'QADENCE_TESSEL',
+        collectedBy: 'OTTOBOT'
+      },
       centroidId: activeCentroidId(),
       sourcePresetId: app.preset.id,
       arrangementCount: includeDynamic ? snapshotEntries().length : 0,

@@ -93,6 +93,11 @@ function packagePack(options) {
       serve: 'python -m http.server 5174 --bind 0.0.0.0'
     },
     dataset: {
+      provenance: exportRecord.pack?.provenance || {
+        islandOf: 'SEDLEC-00Q',
+        bestiaryOf: 'QADENCE_TESSEL',
+        collectedBy: 'OTTOBOT'
+      },
       catalog: exportRecord.catalog,
       preset: exportRecord.preset,
       centroidId: Number(exportRecord.preset.centroidId),
@@ -131,6 +136,8 @@ function packagePack(options) {
     'Open `http://127.0.0.1:5174/`, then choose **Method → Import JSON** and select the bank listed below.',
     '',
     `- Catalog: \`${packManifest.dataset.catalog.id}\``,
+    `- Island source: \`island-of/${packManifest.dataset.provenance.islandOf}\``,
+    `- Bestiary collection: \`bestiary-of/${packManifest.dataset.provenance.bestiaryOf}/of/${packManifest.dataset.provenance.collectedBy}\``,
     `- Preset: \`${packManifest.dataset.preset.id}\``,
     `- Centroid: \`#${String(packManifest.dataset.centroidId).padStart(2, '0')}\``,
     `- Arrangements in bank: ${packManifest.bank.arrangementCount}`,

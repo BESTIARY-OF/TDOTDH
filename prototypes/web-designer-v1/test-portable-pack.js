@@ -24,6 +24,7 @@ const exportRecord = {
   },
   pack: {
     id: 'tdotdh-opinionated-field-guide',
+    provenance: { islandOf: 'SEDLEC-00Q', bestiaryOf: 'QADENCE_TESSEL', collectedBy: 'OTTOBOT' },
     searchProfile: { searchStrategy: 'depth', familySteering: { 'F-0RHDG0U': { enabled: true, weight: 5 } } }
   },
   dynamic: {
@@ -41,6 +42,9 @@ try {
   const manifest = JSON.parse(fs.readFileSync(path.join(outputPath, 'pack-manifest.json'), 'utf8'));
   assert.equal(manifest.schema, 'tdotdh-agent-pack/v1');
   assert.equal(manifest.dataset.centroidId, 3);
+  assert.equal(manifest.dataset.provenance.islandOf, 'SEDLEC-00Q');
+  assert.equal(manifest.dataset.provenance.bestiaryOf, 'QADENCE_TESSEL');
+  assert.equal(manifest.dataset.provenance.collectedBy, 'OTTOBOT');
   assert.equal(manifest.bank.arrangementCount, 1);
   assert.equal(manifest.dataset.searchProfile.searchStrategy, 'depth');
   assert.equal(manifest.dataset.searchProfile.familySteering['F-0RHDG0U'].weight, 5);

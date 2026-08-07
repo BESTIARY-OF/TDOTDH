@@ -4,8 +4,9 @@ This milestone defines the handoff boundary for another agent or another machine
 
 | Layer | Contents | Role |
 | --- | --- | --- |
-| Static class layer | `index.html`, app scripts, styles, source-shape catalog, and the preset definition | The installable TDOTDH application and its 15-piece opinionated set |
-| Dynamic instance layer | Exported arrangement signatures, search progress, family steering, search settings, and piece colors | The phase-space work already performed by this instance |
+| Island source | `island-of/SEDLEC-00Q` | The authoritative 15-piece opinionated set and its island/preset definition |
+| Static class layer | `index.html`, app scripts, styles, source-shape catalog, and the preset definition | The installable TDOTDH application using that island source |
+| Bestiary instance layer | `bestiary-of/QADENCE_TESSEL/of/OTTOBOT` | The phase-space corpus collected by this agent identity: arrangements, progress, steering, settings, and colors |
 | Pack manifest | `pack-manifest.json` | Catalog identity, preset identity, centroid, search profile, bank count, and launch/import instructions |
 
 ## Produce a pack
@@ -30,6 +31,6 @@ python -m http.server 5174 --bind 0.0.0.0
 
 Open `http://127.0.0.1:5174/`, choose **Method → Import JSON**, and select the bank file under `data/`. Reload once after import. The receiving agent can then use the app through its own browser tooling (Playwright, Puppeteer, Firefox remote debugging, or the Codex in-app browser) without needing this Codex session or its local storage.
 
-The pack preserves the opinionated centroid (`#03` for the current SEDLEC preset), the 15-piece preset identity, the saved family weights/reticles, the chosen search strategy and bias settings, and the captured arrangement signatures. It does not pretend that a dynamic search bank is source code: the app/catalog/preset are class data, while the bank is instance data.
+The pack preserves the opinionated centroid (`#03` for the current SEDLEC preset), the 15-piece preset identity, the saved family weights/reticles, the chosen search strategy and bias settings, and the captured arrangement signatures. Its provenance is explicit: the island source is `island-of/SEDLEC-00Q`; the collected corpus is `bestiary-of/QADENCE_TESSEL/of/OTTOBOT`. It does not pretend that a dynamic search bank is source code: the island/app/catalog/preset are source/class data, while the bestiary bank is agent-specific instance data.
 
 The app's ordinary **Export preset** action remains available for a static-only handoff. Use **Export + bank** when the goal is to show another agent the phase space already explored.
