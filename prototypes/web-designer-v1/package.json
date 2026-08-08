@@ -14,7 +14,8 @@
     "test:family-steering": "node test-family-steering.js",
     "test:bank": "playwright test bank-safety.spec.js",
     "package:pack": "node scripts/package-opinionated-pack.js",
-    "test:portable-pack": "node test-portable-pack.js"
+    "test:portable-pack": "node test-portable-pack.js",
+    "test:portable-export": "node test-portable-export.js"
   },
   "keywords": [],
   "author": "",

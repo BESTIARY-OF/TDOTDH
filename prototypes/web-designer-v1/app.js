@@ -31,7 +31,7 @@ const ACTIVE_PRESET_STORAGE_KEY = 'tdotdh-bestiary-active-preset-v1';
 const PRESET_ID_PREFIX = 'SEDLEC-00Q_ISLAND-';
 const PRESET_NAME = 'The Opinionated Set';
 const PRESET_TRANSFORMS = ['fixed', 'rotate-90', 'rotate-180', 'rotate-270', 'flip-x', 'flip-y', 'flip-xy'];
-const app = { pieces: [], selectedId: 3, centroidId: 3, preset: null, presetData: null, presetStore: null, placements: null, snapshots: [], snapshotSignatures: new Set(), recentSnapshotSignatures: [], persistedSnapshotSignatures: new Set(), selectedFamily: null, arrangementPinned: false, arrangementDisplayLimit: 24, lastFamilySelections: new Map(), familySteering: new Map(), familySteeringPass: 0, positionPreferences: new Map(), positionLocks: new Map(), preferenceEnabled: false, preferenceMode: 'rank', familySort: 'best', arrangementSort: 'best', neighborBandFilter: null, searchHints: false, searchStrategy: 'balanced', neighborTarget: null, coastBias: 1, gravityBias: 1, inletBias: 1, sidebarMode: 'pieces', topView: 'solver', nodes: 0, totalNodes: 0, completedPasses: 0, lastPersistedNodes: 0, progressEstimate: 'banked lower bound', solving: false, continuous: false, pass: 0, catalogCount: 100, searchWorkers: [], searchWorker: null, searchTimer: null, snapshotIndexCursor: 0, snapshotIndexTimer: null, snapshotBankLoading: false, snapshotBankPromise: null, snapshotBankWritePromise: Promise.resolve(), snapshotBankWritePending: false, snapshotBankWriteActive: false };
+const app = { pieces: [], selectedId: 3, centroidId: 3, preset: null, presetData: null, presetStore: null, placements: null, snapshots: [], snapshotSignatures: new Set(), recentSnapshotSignatures: [], persistedSnapshotSignatures: new Set(), selectedFamily: null, arrangementPinned: false, arrangementDisplayLimit: 24, lastFamilySelections: new Map(), familySteering: new Map(), familySteeringPass: 0, positionPreferences: new Map(), positionLocks: new Map(), preferenceEnabled: false, preferenceMode: 'rank', familySort: 'best', arrangementSort: 'best', neighborBandFilter: null, searchHints: false, searchStrategy: 'balanced', neighborTarget: null, coastBias: 1, gravityBias: 1, inletBias: 1, sidebarMode: 'pieces', topView: 'solver', nodes: 0, totalNodes: 0, completedPasses: 0, lastPersistedNodes: 0, progressEstimate: 'banked lower bound', solving: false, continuous: false, pass: 0, catalogCount: 100, searchWorkers: [], searchWorker: null, searchTimer: null, snapshotIndexCursor: 0, snapshotIndexTimer: null, snapshotBankLoading: false, snapshotBankPromise: null, snapshotBankRestorePromise: null, snapshotBankWritePromise: Promise.resolve(), snapshotBankWritePending: false, snapshotBankWriteActive: false };
 const SNAPSHOT_STORAGE_KEY = 'tdotdh-bestiary-snapshots-v5';
 const COLOR_STORAGE_KEY = 'tdotdh-bestiary-piece-colors-v1';
 const POSITION_PREFERENCE_STORAGE_KEY = 'tdotdh-bestiary-position-preferences-v1';
@@ -309,7 +309,11 @@ function importPortableExport(manifest) {
   restoreSearchSettings(); restorePositionPreferences(); restorePositionLocks(); restoreFamilySteering(); restoreSnapshots(); restoreSearchProgress(); if (app.snapshots[0]) { hydrateSnapshot(app.snapshots[0]); app.placements = app.snapshots[0].placements; } persistPresetStore(); persistPieceColors();
   renderPresetIdentity(); renderPieceList(); renderBoard(); renderInspector(); renderSnapshots(); renderSidebarMode(); if (app.placements) updateArrangementSummary(app.snapshots[0].metrics); toast(`${definition.id} imported${manifest.dynamic ? ' with saved bank' : ' as preset only'}`); return true;
 }
-function downloadPortableExport(includeDynamic) {
+async function downloadPortableExport(includeDynamic) {
+  // IndexedDB is hydrated asynchronously during startup. Wait for that
+  // restore before serializing the dynamic bank, otherwise a fast export can
+  // publish a valid-looking pack with zero arrangements.
+  if (includeDynamic && app.snapshotBankRestorePromise) await app.snapshotBankRestorePromise;
   const blob = new Blob([JSON.stringify(portableExportRecord(includeDynamic), null, 2)], { type: 'application/json' }), url = URL.createObjectURL(blob), link = document.createElement('a');
   link.href = url; link.download = `${app.preset.id}-${includeDynamic ? 'bank' : 'preset'}.json`; link.click(); setTimeout(() => URL.revokeObjectURL(url), 0);
 }
@@ -1056,7 +1060,7 @@ function restoreSnapshots() {
     scheduleSnapshotIndexing();
     rebuildSnapshotSignatureIndex();
     if ((needsCompaction || hasLegacyCopy) && app.snapshotIndexCursor >= app.snapshots.length) persistSnapshots();
-    restoreSnapshotBank();
+    app.snapshotBankRestorePromise = restoreSnapshotBank();
   } catch (error) {
     app.snapshots = [];
     app.snapshotSignatures = new Set();
