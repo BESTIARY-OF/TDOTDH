@@ -68,7 +68,7 @@ The config inlining BOTH:
 
 ### Test: Does it work via file:// now?
 
-User should test: Open `file:///C:/Users/victorb/code/wg/DSSCC/projects/TDOTDH/prototypes/web-designer-v1/index.html` directly
+User should test: Open `file:///C:/Users/<you>/code/wg/DSSCC/projects/TDOTDH/prototypes/web-designer-v1/index.html` directly
 
 **Prediction**: It should work now (until OOM on mob placement)
 
